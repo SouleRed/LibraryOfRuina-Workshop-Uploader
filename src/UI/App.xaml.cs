@@ -12,10 +12,7 @@ public partial class App : System.Windows.Application
     private const int NetFramework48Release = 528040;
     private const string NetFrameworkDownloadUrl = "https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48";
 
-    private static readonly string StartupLogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SteamworkUploader",
-        "startup-error.log");
+    private static readonly string StartupLogPath = AppDataPaths.StartupLogPath;
 
     protected override void OnStartup(StartupEventArgs e)
     {

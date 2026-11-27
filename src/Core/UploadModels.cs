@@ -13,15 +13,33 @@ public enum WorkshopVisibility
     Public
 }
 
+public enum ModInfoStatus
+{
+    Found,
+    MissingFile,
+    MissingWorkshopNode
+}
+
 public sealed class ModMetadata
 {
-    public ModMetadata(string folderPath, string? previewPath, string title, IReadOnlyList<string> tags, string description)
+    public ModMetadata(
+        string folderPath,
+        string? previewPath,
+        string title,
+        IReadOnlyList<string> tags,
+        string description,
+        ModInfoStatus infoStatus,
+        int fileCount,
+        long totalBytes)
     {
         FolderPath = folderPath;
         PreviewPath = previewPath;
         Title = title;
         Tags = tags;
         Description = description;
+        InfoStatus = infoStatus;
+        FileCount = fileCount;
+        TotalBytes = totalBytes;
     }
 
     public string FolderPath { get; }
@@ -29,20 +47,26 @@ public sealed class ModMetadata
     public string Title { get; }
     public IReadOnlyList<string> Tags { get; }
     public string Description { get; }
+    public ModInfoStatus InfoStatus { get; }
+    public int FileCount { get; }
+    public long TotalBytes { get; }
 }
 
+/// <summary>
+/// A workshop submission. For updates, a <c>null</c> value means "keep the value that is already on Steam".
+/// </summary>
 public sealed class UploadRequest
 {
     public UploadRequest(
         UploadMode mode,
         ulong workshopItemId,
         string folderPath,
-        string previewPath,
-        string title,
-        IReadOnlyList<string> tags,
-        string description,
+        string? previewPath,
+        string? title,
+        IReadOnlyList<string>? tags,
+        string? description,
         string changeLog,
-        WorkshopVisibility visibility)
+        WorkshopVisibility? visibility)
     {
         Mode = mode;
         WorkshopItemId = workshopItemId;
@@ -55,15 +79,16 @@ public sealed class UploadRequest
         Visibility = visibility;
     }
 
+    public string Language { get; set; } = "english";
     public UploadMode Mode { get; }
     public ulong WorkshopItemId { get; }
     public string FolderPath { get; }
-    public string PreviewPath { get; }
-    public string Title { get; }
-    public IReadOnlyList<string> Tags { get; }
-    public string Description { get; }
+    public string? PreviewPath { get; }
+    public string? Title { get; }
+    public IReadOnlyList<string>? Tags { get; }
+    public string? Description { get; }
     public string ChangeLog { get; }
-    public WorkshopVisibility Visibility { get; }
+    public WorkshopVisibility? Visibility { get; }
 }
 
 public sealed class UploadOutcome
@@ -90,7 +115,8 @@ public sealed class WorkshopItemMetadata
         string title,
         IReadOnlyList<string> tags,
         string description,
-        WorkshopVisibility visibility)
+        WorkshopVisibility visibility,
+        string? previewImageUrl)
     {
         ItemId = itemId;
         Url = url;
@@ -98,6 +124,7 @@ public sealed class WorkshopItemMetadata
         Tags = tags;
         Description = description;
         Visibility = visibility;
+        PreviewImageUrl = previewImageUrl;
     }
 
     public ulong ItemId { get; }
@@ -106,11 +133,37 @@ public sealed class WorkshopItemMetadata
     public IReadOnlyList<string> Tags { get; }
     public string Description { get; }
     public WorkshopVisibility Visibility { get; }
+    public string? PreviewImageUrl { get; }
+}
+
+public sealed class LocalizedCopy
+{
+    public string Language { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+}
+
+public sealed class RecentProject
+{
+    public string FolderPath { get; set; } = string.Empty;
+    public ulong WorkshopId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string PreviewPath { get; set; } = string.Empty;
+    public string PreviewImageUrl { get; set; } = string.Empty;
+    public List<string> Tags { get; set; } = [];
+    public List<LocalizedCopy> Copies { get; set; } = [];
+    public bool MetadataMemorized { get; set; }
+    public DateTime LastUsed { get; set; }
 }
 
 public sealed class AppSettings
 {
     public string Language { get; set; } = "zh-CN";
+    public double WindowWidth { get; set; }
+    public double WindowHeight { get; set; }
+    public bool IsMaximized { get; set; }
+    public bool LogExpanded { get; set; }
+    public List<RecentProject> RecentProjects { get; set; } = [];
 }
 
 public enum UploadPhase

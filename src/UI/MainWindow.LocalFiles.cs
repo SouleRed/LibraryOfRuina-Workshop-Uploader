@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using SteamworkUploader.Models;
@@ -11,47 +12,243 @@ namespace SteamworkUploader;
 
 public partial class MainWindow
 {
-    private void LoadFolder(string folderPath)
+    private async Task LoadFolderAsync(string folderPath)
     {
         try
         {
-            ModMetadata metadata = _metadataReader.Read(folderPath);
+            ModMetadata metadata = await Task.Run(() => _metadataReader.Read(folderPath));
             ResetUploadProgress();
+
+            bool switchingFolder = !string.Equals(_selectedFolder, metadata.FolderPath, StringComparison.OrdinalIgnoreCase);
+            if (switchingFolder)
+            {
+                if (!string.IsNullOrWhiteSpace(_selectedFolder))
+                {
+                    SaveCurrentDraft();
+                    WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong prevId);
+                    RecordRecentProject(_selectedFolder, prevId, _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
+                }
+                ResetTranslationContext();
+            }
+
             _selectedFolder = metadata.FolderPath;
-            _previewPath = metadata.PreviewPath ?? string.Empty;
+            _selectedFolderFileCount = metadata.FileCount;
+            _selectedFolderBytes = metadata.TotalBytes;
+            _selectedFolderInfoStatus = metadata.InfoStatus;
+
             SetFolderPathText(metadata.FolderPath);
-            FolderHintText.Visibility = Visibility.Collapsed;
-            TitleTextBox.Text = metadata.Title;
-            TagsTextBox.Text = string.Join(" | ", metadata.Tags);
-            DescriptionTextBox.Text = metadata.Description;
-            LoadPreview(metadata.PreviewPath);
-            SetStatus("MetadataLoaded", false);
-            AddLog(LocalizationService.Get("MetadataLoaded"));
+            RefreshFolderInfoBanner();
+            RefreshRecentList();
+
+            RecentProject? remembered = FindRecentProject(metadata.FolderPath);
+            bool isUploadedMod = remembered is not null && remembered.WorkshopId != 0;
+
+            if (isUploadedMod)
+            {
+                // For an already-uploaded mod, restore memorized copy first, then sync all 5 languages from Steam Workshop.
+                _onlineSnapshot = null;
+                SetMode(UploadMode.Update, writeLog: false);
+                _suppressUiEvents = true;
+                WorkshopIdTextBox.Text = WorkshopItemIdParser.BuildUrl(remembered!.WorkshopId);
+                RestoreMemorizedProject(remembered);
+                _suppressUiEvents = false;
+                RefreshCounters();
+
+                if (switchingFolder)
+                {
+                    ClearLocalPreview(writeLog: false);
+                    PageOnly.IsChecked = false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(remembered.PreviewImageUrl))
+                    _ = LoadOnlinePreviewAsync(remembered.PreviewImageUrl);
+
+                EnterWorkspace();
+                Nav1.IsChecked = true;
+                RefreshModeControls();
+                QueuePlan();
+                AddLog(LocalizationService.Format("FolderLinkedWorkshop", remembered.WorkshopId));
+
+                await FetchWorkshopItemAsync(remembered.WorkshopId, autoTriggered: true);
+                return;
+            }
+
+            // New mod (not yet uploaded): read StageModInfo.xml & cover once and memorize, or restore memorized state.
+            if (switchingFolder)
+            {
+                _onlineSnapshot = null;
+                _suppressUiEvents = true;
+                WorkshopIdTextBox.Clear();
+                _suppressUiEvents = false;
+                SetMode(UploadMode.Create, writeLog: false);
+            }
+
+            bool hasMemorizedNewMod = remembered is { MetadataMemorized: true };
+
+            if (hasMemorizedNewMod)
+            {
+                _suppressUiEvents = true;
+                RestoreMemorizedProject(remembered!);
+                _suppressUiEvents = false;
+                RefreshCounters();
+
+                if (!string.IsNullOrWhiteSpace(remembered!.PreviewPath) && File.Exists(remembered.PreviewPath))
+                    SetPreviewPath(remembered.PreviewPath, writeLog: false);
+                else
+                    ClearLocalPreview(writeLog: false);
+            }
+            else
+            {
+                _suppressUiEvents = true;
+                TitleTextBox.Text = metadata.Title;
+                SetTags(metadata.Tags);
+                DescriptionTextBox.Text = metadata.Description;
+                SaveCurrentDraft();
+                _suppressUiEvents = false;
+                RefreshCounters();
+
+                if (metadata.PreviewPath is { Length: > 0 } localPreview && !string.IsNullOrWhiteSpace(localPreview))
+                    SetPreviewPath(localPreview, writeLog: false);
+                else
+                    ClearLocalPreview(writeLog: false);
+            }
+
+            EnterWorkspace();
+            if (switchingFolder) PageOnly.IsChecked = false;
+            Nav1.IsChecked = true;
+            QueuePlan();
+            RecordRecentProject(metadata.FolderPath, 0, TitleTextBox.Text, memorizeDrafts: true);
+
+            StatusTone tone = metadata.InfoStatus == ModInfoStatus.Found ? StatusTone.Success : StatusTone.Warning;
+            string statusKey = metadata.InfoStatus switch
+            {
+                ModInfoStatus.Found => "MetadataLoaded",
+                ModInfoStatus.MissingFile => "MetadataMissingFile",
+                _ => "MetadataMissingWorkshopNode"
+            };
+            SetStatus(statusKey, tone);
+            AddLog(LocalizationService.Get(statusKey));
         }
         catch (Exception ex)
         {
             string message = LocalizationService.Format("FolderLoadFailed", ex.Message);
-            SetStatusText(message, true);
+            SetStatusText(message, StatusTone.Error);
             AddLog(message);
         }
     }
 
-    private void SetPreviewPath(string path)
+    private void RestoreMemorizedProject(RecentProject project)
+    {
+        _drafts.Clear();
+        foreach (LocalizedCopy copy in project.Copies)
+            _drafts[copy.Language] = (copy.Title, copy.Description, string.Empty);
+
+        SetTags(project.Tags);
+        DisplayDraft();
+    }
+
+    private static bool TagsEqual(IReadOnlyList<string> first, IReadOnlyList<string> second)
+    {
+        HashSet<string> left = new(first, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> right = new(second, StringComparer.OrdinalIgnoreCase);
+        return left.SetEquals(right);
+    }
+
+    private void RefreshFolderInfoBanner()
+    {
+        if (string.IsNullOrWhiteSpace(_selectedFolder) || !_selectedFolderInfoStatus.HasValue)
+        {
+            FolderInfoIcon.Text = "\uE946";
+            FolderInfoIcon.Foreground = (Brush)FindResource("TextFaintBrush");
+            FolderInfoText.Text = LocalizationService.Get("FolderDropAnywhereHint");
+            FolderInfoText.Foreground = (Brush)FindResource("TextMutedBrush");
+            return;
+        }
+
+        string formattedBytes = FormatBytes(_selectedFolderBytes);
+        switch (_selectedFolderInfoStatus.Value)
+        {
+            case ModInfoStatus.Found:
+                FolderInfoIcon.Text = "\uE73E";
+                FolderInfoIcon.Foreground = (Brush)FindResource("SuccessBrush");
+                FolderInfoText.Text = LocalizationService.Format("FolderSummaryFound", _selectedFolderFileCount, formattedBytes);
+                FolderInfoText.Foreground = (Brush)FindResource("TextBrush");
+                break;
+            case ModInfoStatus.MissingFile:
+                FolderInfoIcon.Text = "\uE7BA";
+                FolderInfoIcon.Foreground = (Brush)FindResource("WarningBrush");
+                FolderInfoText.Text = LocalizationService.Format("FolderSummaryMissingXml", _selectedFolderFileCount, formattedBytes);
+                FolderInfoText.Foreground = (Brush)FindResource("WarningBrush");
+                break;
+            default:
+                FolderInfoIcon.Text = "\uE7BA";
+                FolderInfoIcon.Foreground = (Brush)FindResource("WarningBrush");
+                FolderInfoText.Text = LocalizationService.Format("FolderSummaryMissingNode", _selectedFolderFileCount, formattedBytes);
+                FolderInfoText.Foreground = (Brush)FindResource("WarningBrush");
+                break;
+        }
+    }
+
+    private void SetPreviewPath(string path, bool writeLog = true)
     {
         if (!File.Exists(path))
             return;
 
+        _onlinePreviewLoadVersion++;
+        _publishedCover = default;
         _previewPath = Path.GetFullPath(path);
-        ResetUploadProgress();
-        LoadPreview(_previewPath);
-        SetStatus("PreviewSelectedStatus", false);
-        AddLog(LocalizationService.Format("PreviewSelected", Path.GetFileName(_previewPath)));
+        _previewBytes = new FileInfo(_previewPath).Length;
+        _previewOversized = _previewBytes >= UploadRequestValidator.PreviewMaxBytes;
+        OnlinePreviewBadge.Visibility = Visibility.Collapsed;
+
+        LoadLocalPreview(_previewPath);
+        RefreshPreviewInfo();
+
+        if (!IsBusy)
+            ResetUploadProgress();
+
+        if (writeLog)
+        {
+            SetStatus(_previewOversized ? "ValidationPreviewTooLarge" : "PreviewSelectedStatus", _previewOversized ? StatusTone.Error : StatusTone.Success);
+            AddLog(LocalizationService.Format("PreviewSelected", Path.GetFileName(_previewPath)));
+        }
     }
 
-    private void LoadPreview(string? path)
+    private void ClearLocalPreview(bool writeLog = true)
+    {
+        _previewPath = string.Empty;
+        _previewOversized = false;
+        _previewWidth = 0;
+        _previewHeight = 0;
+        _previewBytes = 0;
+        ClearPreviewButton.Visibility = Visibility.Collapsed;
+
+        if (_onlineSnapshot?.PreviewImageUrl is { Length: > 0 } previewUrl && !string.IsNullOrWhiteSpace(previewUrl))
+            _ = LoadOnlinePreviewAsync(previewUrl);
+        else
+            ClearPreviewImageVisual();
+
+        RefreshPreviewInfo();
+        if (writeLog)
+        {
+            ResetUploadProgress();
+            SetStatus("PreviewClearedStatus", StatusTone.Neutral);
+        }
+    }
+
+    private void ClearPreviewImageVisual()
     {
         PreviewImage.Source = null;
-        PreviewPlaceholderText.Visibility = Visibility.Visible;
+        PreviewPlaceholder.Visibility = Visibility.Visible;
+        OnlinePreviewBadge.Visibility = Visibility.Collapsed;
+    }
+
+    private void LoadLocalPreview(string path)
+    {
+        ClearPreviewImageVisual();
+        _previewWidth = 0;
+        _previewHeight = 0;
+        ClearPreviewButton.Visibility = Visibility.Collapsed;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return;
 
@@ -64,8 +261,12 @@ public partial class MainWindow
             bitmap.StreamSource = stream;
             bitmap.EndInit();
             bitmap.Freeze();
+
+            _previewWidth = bitmap.PixelWidth;
+            _previewHeight = bitmap.PixelHeight;
             PreviewImage.Source = bitmap;
-            PreviewPlaceholderText.Visibility = Visibility.Collapsed;
+            PreviewPlaceholder.Visibility = Visibility.Collapsed;
+            ClearPreviewButton.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
         {
@@ -73,8 +274,39 @@ public partial class MainWindow
         }
     }
 
-    private void BrowseButton_Click(object sender, RoutedEventArgs e)
+    private void RefreshPreviewInfo()
     {
+        if (!string.IsNullOrWhiteSpace(_previewPath))
+        {
+            string size = FormatBytes(_previewBytes);
+            PreviewInfoText.Text = _previewOversized
+                ? LocalizationService.Format("PreviewTooLargeInfoFormat", _previewWidth, _previewHeight, size)
+                : LocalizationService.Format("PreviewInfoFormat", _previewWidth, _previewHeight, size);
+            PreviewInfoText.Foreground = (Brush)FindResource(_previewOversized ? "DangerBrush" : "SuccessBrush");
+            PreviewDropZone.BorderBrush = (Brush)FindResource(_previewOversized ? "DangerBrush" : "BorderStrongBrush");
+            return;
+        }
+
+        PreviewDropZone.BorderBrush = (Brush)FindResource("BorderBrush");
+        if (_mode == UploadMode.Update)
+        {
+            PreviewInfoText.Text = _onlineSnapshot is not null
+                ? LocalizationService.Get("PreviewOnlineInfo")
+                : LocalizationService.Get("PreviewOptionalHint");
+            PreviewInfoText.Foreground = (Brush)FindResource("TextMutedBrush");
+        }
+        else
+        {
+            PreviewInfoText.Text = LocalizationService.Get("PreviewCreateHint");
+            PreviewInfoText.Foreground = (Brush)FindResource("TextFaintBrush");
+        }
+    }
+
+    private async void BrowseButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy)
+            return;
+
         using Forms.FolderBrowserDialog dialog = new()
         {
             Description = LocalizationService.Get("FolderLabel"),
@@ -82,76 +314,44 @@ public partial class MainWindow
             ShowNewFolderButton = false
         };
         if (dialog.ShowDialog() == Forms.DialogResult.OK)
-            LoadFolder(dialog.SelectedPath);
+            await LoadFolderAsync(dialog.SelectedPath);
     }
 
-    private void FolderPathTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    private async void FolderPathTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
-        if (_isUpdatingFolderText || FolderHintText is null)
+        if (_isUpdatingFolderText)
             return;
 
         if (!IsBusy)
             ResetUploadProgress();
-        RefreshFolderHint();
+
         string raw = FolderPathTextBox.Text.Trim();
         string normalized = NormalizeFolderPathInput(raw);
         if (!string.Equals(normalized, _selectedFolder, StringComparison.OrdinalIgnoreCase))
+        {
             _selectedFolder = string.Empty;
+            _selectedFolderInfoStatus = null;
+            RefreshFolderInfoBanner();
+            RefreshRecentList();
+        }
+
         if (HasWrappingQuotes(raw))
-            TryLoadFolderFromText(true);
+            await TryLoadFolderFromTextAsync(reportInvalidPath: true);
     }
 
-    private void FolderPathTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    private async void FolderPathTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter)
             return;
 
-        TryLoadFolderFromText(true);
         e.Handled = true;
+        await TryLoadFolderFromTextAsync(reportInvalidPath: true);
     }
 
-    private void FolderPathTextBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => RefreshFolderHint();
+    private async void FolderPathTextBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        await TryLoadFolderFromTextAsync(reportInvalidPath: false);
 
-    private void FolderPathTextBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
-    {
-        TryLoadFolderFromText(false);
-        RefreshFolderHint();
-    }
-
-    private void FolderPathTextBox_PreviewDragEnter(object sender, DragEventArgs e) => UpdateFolderDropState(e);
-
-    private void FolderPathTextBox_PreviewDragOver(object sender, DragEventArgs e) => UpdateFolderDropState(e);
-
-    private void FolderPathTextBox_PreviewDragLeave(object sender, DragEventArgs e)
-    {
-        FolderDropOverlay.Visibility = Visibility.Collapsed;
-        RefreshFolderHint();
-        e.Handled = true;
-    }
-
-    private void FolderPathTextBox_PreviewDrop(object sender, DragEventArgs e)
-    {
-        FolderDropOverlay.Visibility = Visibility.Collapsed;
-        string? folder = IsBusy ? null : GetDroppedFolder(e.Data);
-        if (folder is not null)
-            LoadFolder(folder);
-        RefreshFolderHint();
-        e.Handled = true;
-    }
-
-    private void UpdateFolderDropState(DragEventArgs e)
-    {
-        bool acceptsFolder = !IsBusy && GetDroppedFolder(e.Data) is not null;
-        e.Effects = acceptsFolder ? DragDropEffects.Copy : DragDropEffects.None;
-        FolderDropOverlay.Visibility = acceptsFolder ? Visibility.Visible : Visibility.Collapsed;
-        FolderHintText.Visibility = Visibility.Collapsed;
-        e.Handled = true;
-    }
-
-    private static string? GetDroppedFolder(IDataObject data) =>
-        data.GetData(DataFormats.FileDrop) is string[] paths ? paths.FirstOrDefault(Directory.Exists) : null;
-
-    private void TryLoadFolderFromText(bool reportInvalidPath)
+    private async Task TryLoadFolderFromTextAsync(bool reportInvalidPath)
     {
         if (IsBusy)
             return;
@@ -163,11 +363,11 @@ public partial class MainWindow
         if (Directory.Exists(normalized))
         {
             if (!string.Equals(Path.GetFullPath(normalized), _selectedFolder, StringComparison.OrdinalIgnoreCase))
-                LoadFolder(normalized);
+                await LoadFolderAsync(normalized);
         }
         else if (reportInvalidPath && normalized.Length > 0)
         {
-            SetStatus("ValidationFolder", true);
+            SetStatus("ValidationFolder", StatusTone.Error);
         }
     }
 
@@ -178,7 +378,6 @@ public partial class MainWindow
         {
             FolderPathTextBox.Text = value;
             FolderPathTextBox.CaretIndex = value.Length;
-            RefreshFolderHint();
         }
         finally
         {
@@ -196,21 +395,14 @@ public partial class MainWindow
 
     private static bool HasWrappingQuotes(string value) => value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"';
 
-    private void RefreshFolderHint()
-    {
-        if (FolderHintText is null || FolderDropOverlay is null)
-            return;
+    // ================================================================ Preview picker & clear
 
-        FolderHintText.Visibility = FolderDropOverlay.Visibility != Visibility.Visible
-            && !FolderPathTextBox.IsKeyboardFocusWithin
-            && string.IsNullOrWhiteSpace(FolderPathTextBox.Text)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-    }
-
-    private void DropZone_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void PreviewDropZone_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (IsBusy)
+            return;
+
+        if (e.OriginalSource is DependencyObject source && IsDescendantOf(source, ClearPreviewButton))
             return;
 
         OpenFileDialog dialog = new()
@@ -224,25 +416,87 @@ public partial class MainWindow
             SetPreviewPath(dialog.FileName);
     }
 
-    private void DropZone_Drop(object sender, DragEventArgs e)
+    private void ClearPreviewButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsBusy && e.Data.GetData(DataFormats.FileDrop) is string[] paths)
-        {
-            string? preview = paths.FirstOrDefault(path => File.Exists(path) && IsPreviewFile(path));
-            if (preview is not null)
-                SetPreviewPath(preview);
-        }
         e.Handled = true;
+        if (!IsBusy)
+            ClearLocalPreview();
     }
 
-    private void DropZone_DragEnter(object sender, DragEventArgs e)
+    private static bool IsDescendantOf(DependencyObject node, DependencyObject ancestor)
     {
-        e.Effects = !IsBusy
-            && e.Data.GetData(DataFormats.FileDrop) is string[] paths
-            && paths.Any(path => File.Exists(path) && IsPreviewFile(path))
-                ? DragDropEffects.Copy
-                : DragDropEffects.None;
+        DependencyObject? current = node;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, ancestor))
+                return true;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
+    // ================================================================ Whole-window drag & drop
+
+    private void Window_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (IsBusy || IsDialogOpen || e.Data.GetData(DataFormats.FileDrop) is not string[] paths)
+            return;
+
+        string? folder = paths.FirstOrDefault(Directory.Exists);
+        string? preview = folder is null ? paths.FirstOrDefault(path => File.Exists(path) && IsPreviewFile(path)) : null;
+
+        if (folder is null && preview is null)
+        {
+            DropOverlay.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        e.Effects = DragDropEffects.Copy;
         e.Handled = true;
+
+        if (folder is not null)
+        {
+            DropOverlayIcon.Text = "\uE8B7";
+            DropOverlayText.Text = LocalizationService.Get("FolderDropHint");
+            DropOverlaySubText.Text = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        }
+        else
+        {
+            DropOverlayIcon.Text = "\uEB9F";
+            DropOverlayText.Text = LocalizationService.Get("PreviewDropHint");
+            DropOverlaySubText.Text = Path.GetFileName(preview!);
+        }
+
+        DropOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void Window_PreviewDragLeave(object sender, DragEventArgs e)
+    {
+        Point point = e.GetPosition(this);
+        if (point.X <= 4 || point.Y <= 4 || point.X >= ActualWidth - 4 || point.Y >= ActualHeight - 4)
+            DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private async void Window_PreviewDrop(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (IsBusy || IsDialogOpen || e.Data.GetData(DataFormats.FileDrop) is not string[] paths)
+            return;
+
+        string? folder = paths.FirstOrDefault(Directory.Exists);
+        if (folder is not null)
+        {
+            e.Handled = true;
+            await LoadFolderAsync(folder);
+            return;
+        }
+
+        string? preview = paths.FirstOrDefault(path => File.Exists(path) && IsPreviewFile(path));
+        if (preview is not null)
+        {
+            e.Handled = true;
+            SetPreviewPath(preview);
+        }
     }
 
     private static bool IsPreviewFile(string path)

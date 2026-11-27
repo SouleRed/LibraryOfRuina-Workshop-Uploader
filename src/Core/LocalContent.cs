@@ -44,7 +44,7 @@ public static class WorkshopItemIdParser
 
 public static class TagParser
 {
-    private static readonly char[] Separators = ['|', ',', ';', '，', '；'];
+    public static readonly char[] Separators = ['|', ',', ';', '，', '；', '、'];
 
     public static IReadOnlyList<string> Parse(string? value) =>
         (value ?? string.Empty)
@@ -63,22 +63,36 @@ public sealed class ModMetadataReader
             throw new DirectoryNotFoundException(folderPath);
 
         string fullPath = Path.GetFullPath(folderPath);
-        string? fallbackPreview = FindTopLevelFile(fullPath, "preview.jpg");
+        (int fileCount, long totalBytes) = MeasureFolder(fullPath);
+        string? fallbackPreview = FindTopLevelFile(fullPath, "preview.jpg")
+            ?? FindTopLevelFile(fullPath, "preview.png");
         string? modInfoPath = FindTopLevelFile(fullPath, "StageModInfo.xml");
         if (modInfoPath is null)
-            return new ModMetadata(fullPath, fallbackPreview, string.Empty, [], string.Empty);
+            return new ModMetadata(fullPath, fallbackPreview, string.Empty, [], string.Empty, ModInfoStatus.MissingFile, fileCount, totalBytes);
 
         XDocument document = XDocument.Load(modInfoPath, LoadOptions.None);
         XElement? workshop = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Workshop");
         if (workshop is null)
-            return new ModMetadata(fullPath, fallbackPreview, string.Empty, [], string.Empty);
+            return new ModMetadata(fullPath, fallbackPreview, string.Empty, [], string.Empty, ModInfoStatus.MissingWorkshopNode, fileCount, totalBytes);
 
         string title = GetElementValue(workshop, "Title");
         string description = GetElementValue(workshop, "Description");
         string tags = GetElementValue(workshop, "Tag");
         string previewValue = GetElementValue(workshop, "PreviewImage");
         string? previewPath = ResolvePreviewPath(fullPath, previewValue) ?? fallbackPreview;
-        return new ModMetadata(fullPath, previewPath, title, TagParser.Parse(tags), description);
+        return new ModMetadata(fullPath, previewPath, title, TagParser.Parse(tags), description, ModInfoStatus.Found, fileCount, totalBytes);
+    }
+
+    private static (int FileCount, long TotalBytes) MeasureFolder(string folderPath)
+    {
+        int count = 0;
+        long bytes = 0;
+        foreach (FileInfo file in new DirectoryInfo(folderPath).EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            count++;
+            bytes += file.Length;
+        }
+        return (count, bytes);
     }
 
     private static string GetElementValue(XElement parent, string name) =>
@@ -98,22 +112,48 @@ public sealed class ModMetadataReader
     private static string? FindTopLevelFile(string folderPath, string fileName) =>
         Directory.EnumerateFiles(folderPath, "*", SearchOption.TopDirectoryOnly)
             .FirstOrDefault(path => Path.GetFileName(path).Equals(fileName, StringComparison.OrdinalIgnoreCase));
-
 }
 
 public static class UploadRequestValidator
 {
-    public static IReadOnlyList<string> Validate(UploadRequest request)
+    // Limits documented by ISteamUGC (k_cchPublishedDocumentTitleMax / DescriptionMax / ChangeDescriptionMax).
+    public const int TitleMaxLength = 128;
+    public const int DescriptionMaxLength = 8000;
+    public const int ChangeLogMaxLength = 8000;
+    public const long PreviewMaxBytes = 1024 * 1024;
+
+    public static IReadOnlyList<string> Validate(UploadRequest request, bool validateTarget = true)
     {
         List<string> failures = [];
-        if (!Directory.Exists(request.FolderPath))
-            failures.Add("ValidationFolder");
-        if (string.IsNullOrWhiteSpace(request.Title))
-            failures.Add("ValidationTitle");
-        if (!File.Exists(request.PreviewPath))
-            failures.Add("ValidationPreview");
-        if (request.Mode == UploadMode.Update && request.WorkshopItemId == 0)
+        if (validateTarget && request.Mode == UploadMode.Update && request.WorkshopItemId == 0)
             failures.Add("ValidationWorkshopId");
+        if ((request.Mode == UploadMode.Create || request.FolderPath.Length > 0) && !Directory.Exists(request.FolderPath))
+            failures.Add("ValidationFolder");
+
+        if (request.Mode == UploadMode.Create && string.IsNullOrWhiteSpace(request.Title))
+            failures.Add("ValidationTitle");
+        else if (request.Title is not null && request.Title.Length > TitleMaxLength)
+            failures.Add("ValidationTitleTooLong");
+
+        if (request.Description is not null && request.Description.Length > DescriptionMaxLength)
+            failures.Add("ValidationDescriptionTooLong");
+        if (request.ChangeLog.Length > ChangeLogMaxLength)
+            failures.Add("ValidationChangeLogTooLong");
+
+        if (string.IsNullOrWhiteSpace(request.PreviewPath))
+        {
+            if (request.Mode == UploadMode.Create)
+                failures.Add("ValidationPreview");
+        }
+        else if (!File.Exists(request.PreviewPath))
+        {
+            failures.Add("ValidationPreview");
+        }
+        else if (new FileInfo(request.PreviewPath).Length >= PreviewMaxBytes)
+        {
+            failures.Add("ValidationPreviewTooLarge");
+        }
+
         return failures;
     }
 }

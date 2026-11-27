@@ -1,10 +1,48 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Json;
 using System.Windows;
 using SteamworkUploader.Models;
 
 namespace SteamworkUploader.Services;
+
+public static class AppDataPaths
+{
+    private static readonly Guid LocalAppDataLowId = new("A520A1A4-1780-4FF6-BD18-167343C5AF16");
+
+    public static string DataDirectory { get; } = Path.Combine(
+        GetLocalLowDirectory(),
+        "Project Moon",
+        "LibraryOfRuina",
+        "SteamworkUploader");
+
+    public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
+
+    public static string StartupLogPath => Path.Combine(DataDirectory, "startup-error.log");
+
+    private static string GetLocalLowDirectory()
+    {
+        if (SHGetKnownFolderPath(LocalAppDataLowId, 0, IntPtr.Zero, out IntPtr pathPtr) == 0 && pathPtr != IntPtr.Zero)
+        {
+            try
+            {
+                string? path = Marshal.PtrToStringUni(pathPtr);
+                if (!string.IsNullOrWhiteSpace(path))
+                    return path;
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(pathPtr);
+            }
+        }
+
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow");
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
+}
 
 public static class LocalizationService
 {
@@ -40,10 +78,7 @@ public static class LocalizationService
 
 public sealed class SettingsService
 {
-    private readonly string _settingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SteamworkUploader",
-        "settings.json");
+    private readonly string _settingsPath = AppDataPaths.SettingsPath;
 
     public AppSettings Load()
     {
@@ -52,12 +87,36 @@ public sealed class SettingsService
             if (!File.Exists(_settingsPath))
                 return new AppSettings();
             using FileStream stream = File.OpenRead(_settingsPath);
-            return CreateSerializer().ReadObject(stream) as AppSettings ?? new AppSettings();
+            return Normalize(CreateSerializer().ReadObject(stream) as AppSettings);
         }
         catch
         {
             return new AppSettings();
         }
+    }
+
+    // DataContractJsonSerializer bypasses constructors and property initializers when deserializing.
+    private static AppSettings Normalize(AppSettings? settings)
+    {
+        settings ??= new AppSettings();
+        settings.Language ??= "zh-CN";
+        settings.RecentProjects ??= [];
+        settings.RecentProjects.RemoveAll(project => project is null || string.IsNullOrWhiteSpace(project.FolderPath));
+        foreach (RecentProject project in settings.RecentProjects)
+        {
+            project.Title ??= string.Empty;
+            project.PreviewPath ??= string.Empty;
+            project.PreviewImageUrl ??= string.Empty;
+            project.Tags ??= [];
+            project.Copies ??= [];
+            project.Copies.RemoveAll(copy => copy is null || string.IsNullOrWhiteSpace(copy.Language));
+            foreach (LocalizedCopy copy in project.Copies)
+            {
+                copy.Title ??= string.Empty;
+                copy.Description ??= string.Empty;
+            }
+        }
+        return settings;
     }
 
     public void Save(AppSettings settings)

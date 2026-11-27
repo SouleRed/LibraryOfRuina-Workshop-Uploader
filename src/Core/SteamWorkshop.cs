@@ -11,9 +11,9 @@ public sealed class SteamSession : IDisposable
 
     public bool IsInitialized { get; private set; }
 
-    public bool IsLoggedOn => IsInitialized && SteamClient.IsLoggedOn;
+    public bool IsLoggedOn => IsInitialized && SteamClient.IsValid && SteamClient.IsLoggedOn;
 
-    public string UserName => IsInitialized ? SteamClient.Name : string.Empty;
+    public string UserName => IsInitialized && SteamClient.IsValid ? SteamClient.Name : string.Empty;
 
     public Task<Steamworks.Data.Image?> GetAvatarAsync() => IsLoggedOn
         ? SteamFriends.GetMediumAvatarAsync(SteamClient.SteamId)
@@ -93,23 +93,35 @@ public sealed class WorkshopUploadService
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
         Editor editor = request.Mode == UploadMode.Create ? Editor.NewCommunityFile : new Editor(request.WorkshopItemId);
-        editor = editor
-            .WithTitle(request.Title)
-            .WithDescription(request.Description)
-            .WithContent(request.FolderPath)
-            .WithPreviewFile(request.PreviewPath);
+        editor = editor.InLanguage(request.Language);
+        if (request.FolderPath.Length > 0)
+            editor = editor.WithContent(request.FolderPath);
 
+        // Only touch the fields the user actually provided; null keeps what is already on Steam.
+        if (request.Title is not null)
+            editor = editor.WithTitle(request.Title);
+        if (request.Description is not null)
+            editor = editor.WithDescription(request.Description);
+        if (!string.IsNullOrWhiteSpace(request.PreviewPath))
+            editor = editor.WithPreviewFile(request.PreviewPath);
         if (!string.IsNullOrWhiteSpace(request.ChangeLog))
             editor = editor.WithChangeLog(request.ChangeLog);
 
-        editor = request.Visibility switch
+        if (request.Visibility.HasValue)
         {
-            WorkshopVisibility.Public => editor.WithPublicVisibility(),
-            WorkshopVisibility.FriendsOnly => editor.WithFriendsOnlyVisibility(),
-            _ => editor.WithPrivateVisibility()
-        };
-        foreach (string tag in request.Tags)
-            editor = editor.WithTag(tag);
+            editor = request.Visibility.Value switch
+            {
+                WorkshopVisibility.Public => editor.WithPublicVisibility(),
+                WorkshopVisibility.FriendsOnly => editor.WithFriendsOnlyVisibility(),
+                _ => editor.WithPrivateVisibility()
+            };
+        }
+
+        if (request.Tags is not null)
+        {
+            foreach (string tag in request.Tags)
+                editor = editor.WithTag(tag);
+        }
 
         Report(progress, UploadPhase.PreparingConfiguration, 0, stopwatch.Elapsed);
         Progress<float> nativeProgress = new(value => ReportNativeProgress(progress, value, stopwatch.Elapsed));
@@ -124,12 +136,6 @@ public sealed class WorkshopUploadService
         if (nativeProgress <= 0.1f + epsilon)
         {
             Report(progress, UploadPhase.PreparingConfiguration, nativeProgress, elapsed);
-            return;
-        }
-
-        if (nativeProgress <= 0.2f + epsilon)
-        {
-            Report(progress, UploadPhase.ProcessingAndUploading, nativeProgress, elapsed);
             return;
         }
 
@@ -148,13 +154,13 @@ public sealed class WorkshopUploadService
 
 public sealed class WorkshopMetadataService
 {
-    public async Task<WorkshopItemMetadata> GetAsync(ulong itemId)
+    public async Task<WorkshopItemMetadata> GetAsync(ulong itemId, string language)
     {
-        Item? result = await Item.GetAsync(itemId);
-        if (!result.HasValue)
+        using var page = await Query.All.WithFileId(itemId).InLanguage(language).WithLongDescription(true).AllowCachedResponse(0).GetPageAsync(1);
+        if (!page.HasValue || page.Value.ResultCount == 0)
             throw new InvalidOperationException("Steam Workshop returned no item data.");
 
-        Item item = result.Value;
+        Item item = page.Value.Entries.First();
         WorkshopVisibility visibility = WorkshopVisibility.Private;
         if (item.IsPublic)
             visibility = WorkshopVisibility.Public;
@@ -167,6 +173,7 @@ public sealed class WorkshopMetadataService
             item.Title ?? string.Empty,
             item.Tags ?? [],
             item.Description ?? string.Empty,
-            visibility);
+            visibility,
+            item.PreviewImageUrl);
     }
 }

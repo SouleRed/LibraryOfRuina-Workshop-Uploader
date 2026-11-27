@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -9,49 +10,82 @@ namespace SteamworkUploader;
 
 public partial class MainWindow
 {
+    private static readonly HttpClient PreviewHttpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+
     private void InitializeSteam()
     {
+        if (_isConnectingSteam)
+            return;
+
+        _isConnectingSteam = true;
+        RefreshInteractiveState();
+        SteamStatusDot.Fill = (Brush)FindResource("GoldBrush");
+        SteamStatusText.Text = LocalizationService.Get("ConnectingSteam");
+        AvatarEllipse.Fill = (Brush)FindResource("GoldDimBrush");
+        AvatarFallbackGlyph.Visibility = Visibility.Visible;
+
         try
         {
             _steamSession.Initialize(SteamAppId);
+            _isConnectingSteam = false;
             UpdateSteamStatus();
             _ = LoadSteamAvatarAsync();
             AddLog(LocalizationService.Format("SteamInitSuccess", SteamAppId));
         }
         catch (Exception ex)
         {
+            _isConnectingSteam = false;
             _avatarLoadVersion++;
-            SteamAvatarImage.Source = null;
             UpdateSteamStatus();
             string message = LocalizationService.Format("SteamInitFailed", ex.Message);
-            SetStatusText(message, true);
+            SetStatusText(message, StatusTone.Warning);
             AddLog(message);
+        }
+        finally
+        {
+            _isConnectingSteam = false;
+            UpdateSteamStatus();
+            RefreshInteractiveState();
         }
     }
 
     private void UpdateSteamStatus()
     {
+        if (_isConnectingSteam)
+        {
+            SteamStatusDot.Fill = (Brush)FindResource("GoldBrush");
+            SteamStatusText.Text = LocalizationService.Get("ConnectingSteam");
+            return;
+        }
+
         bool connected = _steamSession.IsInitialized && _steamSession.IsLoggedOn;
         SteamStatusDot.Fill = (Brush)FindResource(connected ? "SuccessBrush" : "DangerBrush");
         SteamStatusText.Text = connected
-            ? LocalizationService.Format("ConnectedFormat", _steamSession.UserName)
+            ? _steamSession.UserName
             : LocalizationService.Get("Disconnected");
     }
 
     private async Task LoadSteamAvatarAsync()
     {
         int version = ++_avatarLoadVersion;
-        SteamAvatarImage.Source = null;
+        AvatarEllipse.Fill = (Brush)FindResource("GoldDimBrush");
+        AvatarFallbackGlyph.Visibility = Visibility.Visible;
         try
         {
             Steamworks.Data.Image? avatar = await _steamSession.GetAvatarAsync();
             if (version == _avatarLoadVersion && avatar is not null)
-                SteamAvatarImage.Source = CreateAvatarBitmap(avatar.Value);
+            {
+                AvatarEllipse.Fill = new ImageBrush(CreateAvatarBitmap(avatar.Value)) { Stretch = Stretch.UniformToFill };
+                AvatarFallbackGlyph.Visibility = Visibility.Collapsed;
+            }
         }
         catch
         {
             if (version == _avatarLoadVersion)
-                SteamAvatarImage.Source = null;
+            {
+                AvatarEllipse.Fill = (Brush)FindResource("GoldDimBrush");
+                AvatarFallbackGlyph.Visibility = Visibility.Visible;
+            }
         }
     }
 
@@ -78,118 +112,418 @@ public partial class MainWindow
     {
         if (_steamSession.IsInitialized && _steamSession.IsLoggedOn)
             return true;
-        SetStatus("SteamLoginRequired", true);
+        SetStatus("SteamLoginRequired", StatusTone.Error);
         return false;
     }
 
     private void ReconnectButton_Click(object sender, RoutedEventArgs e)
     {
-        if (IsBusy)
+        if (IsBusy || _isConnectingSteam)
             return;
 
-        ReconnectButton.IsEnabled = false;
-        try
-        {
-            InitializeSteam();
-        }
-        finally
-        {
-            ReconnectButton.IsEnabled = true;
-        }
+        InitializeSteam();
     }
 
-    private bool TryBuildRequest(out UploadRequest request)
+    // ================================================================ Request construction & submission
+
+    private UploadRequest BuildRequest()
     {
         ulong itemId = 0;
         if (_mode == UploadMode.Update)
             WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out itemId);
 
-        request = new UploadRequest(
+        SaveCurrentDraft();
+
+        // Pick a primary language that actually has edits (preferring the active tab) so single-language updates need only one API call.
+        string primaryLanguage;
+        if (_mode == UploadMode.Create)
+        {
+            primaryLanguage = _drafts.TryGetValue(_contentLanguage, out var active) && active.Title.Length > 0
+                ? _contentLanguage
+                : ContentLanguages.FirstOrDefault(lang => _drafts.TryGetValue(lang, out var d) && d.Title.Length > 0) ?? _contentLanguage;
+        }
+        else
+        {
+            primaryLanguage = HasLanguageTextChanges(itemId, _contentLanguage)
+                ? _contentLanguage
+                : ContentLanguages.FirstOrDefault(lang => HasLanguageTextChanges(itemId, lang))
+                    ?? ContentLanguages.FirstOrDefault(lang => _drafts.TryGetValue(lang, out var d) && !string.IsNullOrWhiteSpace(d.Note))
+                    ?? _contentLanguage;
+        }
+
+        _drafts.TryGetValue(primaryLanguage, out var primaryDraft);
+        var baseline = Baseline(itemId, primaryLanguage);
+        string trimmedTitle = primaryDraft.Title ?? string.Empty;
+        string description = primaryDraft.Body ?? string.Empty;
+        string[] tags = _tags.ToArray();
+
+        string? requestTitle;
+        string? requestDescription;
+        IReadOnlyList<string>? requestTags;
+        string? requestPreview;
+        WorkshopVisibility? requestVisibility;
+
+        if (_mode == UploadMode.Create)
+        {
+            requestTitle = trimmedTitle;
+            requestDescription = description;
+            requestTags = tags;
+            requestPreview = _previewPath;
+            requestVisibility = _visibility ?? WorkshopVisibility.Private;
+        }
+        else
+        {
+            requestTitle = string.IsNullOrWhiteSpace(trimmedTitle)
+                || (baseline.HasValue && string.Equals(trimmedTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal))
+                    ? null
+                    : trimmedTitle;
+
+            requestDescription = (baseline.HasValue && string.Equals(description, baseline.Value.Body, StringComparison.Ordinal))
+                || (!baseline.HasValue && string.IsNullOrEmpty(description))
+                    ? null
+                    : description;
+
+            requestTags = (_onlineSnapshot is not null && TagsEqual(tags, _onlineSnapshot.Tags))
+                || (_onlineSnapshot is null && tags.Length == 0)
+                    ? null
+                    : tags;
+
+            requestPreview = string.IsNullOrWhiteSpace(_previewPath) || _publishedCover == (itemId, _previewPath) ? null : _previewPath;
+            requestVisibility = _visibility;
+        }
+
+        return new UploadRequest(
             _mode,
             itemId,
-            _selectedFolder,
-            _previewPath,
-            TitleTextBox.Text.Trim(),
-            TagParser.Parse(TagsTextBox.Text),
-            DescriptionTextBox.Text,
-            ChangeLogTextBox.Text,
-            _visibility);
+            _mode == UploadMode.Update && PageOnly.IsChecked == true ? string.Empty : _selectedFolder,
+            requestPreview,
+            requestTitle,
+            requestTags,
+            _mode == UploadMode.Create || IncludeDescription.IsChecked == true ? requestDescription : null,
+            BuildReleaseNote(),
+            requestVisibility)
+        { Language = primaryLanguage };
+    }
 
+    private bool ValidateRequest(UploadRequest request)
+    {
         IReadOnlyList<string> failures = UploadRequestValidator.Validate(request);
+        if (request.FolderPath.Length == 0 && (request.Mode == UploadMode.Create || PageOnly.IsChecked != true))
+        {
+            SetStatus("ValidationFolder", StatusTone.Error);
+            return false;
+        }
         if (failures.Count == 0)
             return true;
 
-        SetStatusText(string.Join("  ·  ", failures.Select(LocalizationService.Get)), true);
+        SetStatusText(string.Join("  ·  ", failures.Select(LocalizationService.Get)), StatusTone.Error);
         return false;
+    }
+
+    private List<(string Label, string Value, bool Emphasize)> BuildConfirmationRows(UploadRequest request)
+    {
+        string keepText = LocalizationService.Get("SummaryKeepUnchanged");
+        string emptyText = LocalizationService.Get("SummaryEmpty");
+        string folderName = Path.GetFileName(request.FolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        List<(string Label, string Value, bool Emphasize)> rows =
+        [
+            (
+                LocalizationService.Get("SummaryRowTarget"),
+                request.Mode == UploadMode.Create
+                    ? LocalizationService.Get("NewWorkshopItem")
+                    : $"#{request.WorkshopItemId}",
+                true
+            ),
+            (
+                LocalizationService.Get("SummaryRowFolder"),
+                request.FolderPath.Length == 0 ? keepText : LocalizationService.Format("SummaryFolderValue", folderName, _selectedFolderFileCount, FormatBytes(_selectedFolderBytes)),
+                request.FolderPath.Length > 0
+            ),
+            (
+                LanguageName(request.Language) + " · " + LocalizationService.Get("SummaryRowTitle"),
+                request.Title ?? keepText,
+                request.Title is not null
+            ),
+            (
+                LocalizationService.Get("SummaryRowTags"),
+                request.Tags is null
+                    ? keepText
+                    : request.Tags.Count == 0
+                        ? emptyText
+                        : string.Join(" · ", request.Tags),
+                request.Tags is not null
+            ),
+            (
+                LanguageName(request.Language) + " · " + LocalizationService.Get("SummaryRowDescription"),
+                request.Description is null
+                    ? (request.Mode == UploadMode.Create ? emptyText : keepText)
+                    : request.Description.Length == 0
+                        ? emptyText
+                        : request.Description,
+                request.Description is not null
+            ),
+            (
+                LocalizationService.Get("SummaryRowPreview"),
+                string.IsNullOrWhiteSpace(request.PreviewPath)
+                    ? keepText
+                    : $"{Path.GetFileName(request.PreviewPath)} ({FormatBytes(_previewBytes)})",
+                !string.IsNullOrWhiteSpace(request.PreviewPath)
+            ),
+            (
+                LocalizationService.Get("SummaryRowVisibility"),
+                GetVisibilityDisplayName(request.Visibility),
+                request.Visibility == WorkshopVisibility.Public
+            )
+        ];
+
+        if (!string.IsNullOrWhiteSpace(request.ChangeLog))
+            rows.Add((LocalizationService.Get("SummaryRowChangeLog"), request.ChangeLog.Trim(), false));
+
+        return rows;
     }
 
     private async void ActionButton_Click(object sender, RoutedEventArgs e)
     {
-        if (IsBusy)
+        if (IsBusy || IsDialogOpen)
             return;
 
         ResetUploadProgress();
-        if (!TryBuildRequest(out UploadRequest request))
+        CommitTagInput();
+        var request = BuildRequest();
+        if (!ValidateRequest(request))
             return;
 
-        LogUploadSummary(request);
+        var translations = TranslationUpdates(request).ToList();
+        bool submitPrimary = request.Mode == UploadMode.Create
+            || request.FolderPath.Length > 0
+            || request.Title != null
+            || request.Description != null
+            || request.Tags != null
+            || request.PreviewPath != null
+            || request.Visibility.HasValue
+            || request.ChangeLog.Length > 0;
+
+        if (!submitPrimary && translations.Count == 0)
+        {
+            SetStatus("NoChanges", StatusTone.Warning);
+            return;
+        }
+
+        var rows = BuildConfirmationRows(request);
+        rows.Add((
+            LocalizationService.Get("ContentLanguage"),
+            string.Join(" · ", (submitPrimary ? new[] { request.Language } : Array.Empty<string>()).Concat(translations.Select(t => t.Language)).Select(LanguageName)),
+            true));
+
+        foreach (var translation in translations)
+        {
+            if (translation.Title != null)
+                rows.Add((LanguageName(translation.Language) + " · " + LocalizationService.Get("TitleLabel"), translation.Title, true));
+            if (translation.Description != null)
+                rows.Add((LanguageName(translation.Language) + " · " + LocalizationService.Get("DescriptionLabel"), translation.Description.Length == 0 ? LocalizationService.Get("SummaryEmpty") : translation.Description, false));
+            var issues = UploadRequestValidator.Validate(translation, validateTarget: false);
+            if (issues.Count > 0)
+            {
+                SetStatusText(LanguageName(translation.Language) + " · " + LocalizationService.Get(issues[0]), StatusTone.Error);
+                return;
+            }
+        }
+
+        bool confirmed = await ReviewInInspectorAsync(
+            LocalizationService.Get(request.Mode == UploadMode.Create ? "ConfirmCreateTitle" : "ConfirmUpdateTitle"),
+            rows);
+
+        if (!confirmed || !EnsureSteamConnected())
+            return;
+
+        await ExecuteSubmissionAsync(request, submitPrimary, translations);
+    }
+
+    private async void RetryFailedButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || IsDialogOpen || _failedRetries.Count == 0)
+            return;
+
         if (!EnsureSteamConnected())
             return;
 
+        var retries = _failedRetries.ToList();
+        var first = retries[0];
+        var rest = retries.Skip(1).ToList();
+        await ExecuteSubmissionAsync(first, submitPrimary: true, translations: rest);
+    }
+
+    private async Task ExecuteSubmissionAsync(UploadRequest request, bool submitPrimary, List<UploadRequest> translations)
+    {
+        LogUploadSummary(request);
+        ClearReleaseResults();
+
         _isUploading = true;
         RefreshInteractiveState();
-        ActionButton.Content = LocalizationService.Get("Uploading");
         _lastLoggedUploadPhase = null;
         _lastUploadProgressLog = DateTime.MinValue;
         _lastLoggedTransferBucket = -1;
         BeginUploadProgress();
-        SetStatus("Uploading", false);
+        UploadProgressBar.IsIndeterminate = request.FolderPath.Length == 0;
+        SetStatus("Uploading", StatusTone.Accent);
         AddLog(LocalizationService.Get("Uploading"));
 
         Progress<UploadProgressInfo> progress = new(HandleUploadProgress);
+        ulong fileId = request.WorkshopItemId;
+        bool needsAgreement = false;
+
         try
         {
-            UploadOutcome outcome = await _uploadService.SubmitAsync(request, progress);
-            ulong fileId = outcome.FileId != 0 ? outcome.FileId : request.WorkshopItemId;
-            if (!outcome.Success)
+            if (submitPrimary)
             {
-                string failed = LocalizationService.Format("UploadFailed", outcome.Result);
-                SetStatusText(failed, true);
-                AddLog(failed);
-                return;
+                UploadOutcome outcome = await _uploadService.SubmitAsync(request, request.FolderPath.Length == 0 ? null : progress);
+                fileId = outcome.FileId != 0 ? outcome.FileId : request.WorkshopItemId;
+                needsAgreement = outcome.NeedsWorkshopAgreement;
+
+                if (!outcome.Success)
+                {
+                    _failedRetries.Add(request);
+                    _failedRetries.AddRange(translations);
+                    string failed = LocalizationService.Format("UploadFailed", outcome.Result);
+                    AddReleaseResultRow(LanguageName(request.Language), success: false, detail: outcome.Result);
+                    ProgressPanel.Visibility = Visibility.Collapsed;
+                    SetStatusText(failed, StatusTone.Error);
+                    AddLog(failed);
+                    SetLogExpanded(true);
+                    UpdateReleaseResultButtons(canOpenWorkshop: fileId != 0);
+                    return;
+                }
+
+                string successKey = request.Mode == UploadMode.Create ? "UploadSucceeded" : "UpdateSucceeded";
+                string succeeded = LocalizationService.Format(successKey, fileId);
+                AddLog(LanguageName(request.Language) + " · " + succeeded);
+                AddReleaseResultRow(LanguageName(request.Language) + $"  ·  #{fileId}", success: true);
+
+                if (fileId != 0)
+                {
+                    if (request.FolderPath.Length > 0)
+                        RecordRecentProject(request.FolderPath, fileId, request.Title ?? _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
+
+                    _drafts.TryGetValue(request.Language, out var savedDraft);
+                    _baselines[(fileId, request.Language)] = (savedDraft.Title ?? string.Empty, request.Description ?? Baseline(fileId, request.Language)?.Body ?? "");
+
+                    if (request.Mode == UploadMode.Create)
+                    {
+                        _suppressUiEvents = true;
+                        _mode = UploadMode.Update;
+                        _visibility = null;
+                        ModeUpdateRadio.IsChecked = true;
+                        SyncVisibilityRadios();
+                        WorkshopIdTextBox.Text = WorkshopItemIdParser.BuildUrl(fileId);
+                        _suppressUiEvents = false;
+                        RefreshModeControls();
+                        RefreshVisibilityControls();
+                        RefreshPreviewInfo();
+                    }
+
+                    _onlineSnapshot = new WorkshopItemMetadata(
+                        fileId,
+                        WorkshopItemIdParser.BuildUrl(fileId),
+                        savedDraft.Title ?? _onlineSnapshot?.Title ?? string.Empty,
+                        _tags.ToArray(),
+                        _baselines[(fileId, request.Language)].Body,
+                        request.Visibility ?? _onlineSnapshot?.Visibility ?? WorkshopVisibility.Private,
+                        _onlineSnapshot?.PreviewImageUrl);
+                    _visibility = null;
+                    SyncVisibilityRadios();
+                    ClearPublishedNotes();
+                    PageOnly.IsChecked = true;
+                    RememberPublishedCover(request);
+                }
             }
 
-            string successKey = request.Mode == UploadMode.Create ? "UploadSucceeded" : "UpdateSucceeded";
-            string succeeded = LocalizationService.Format(successKey, fileId);
-            SetStatusText(succeeded, false);
-            AddLog(succeeded);
-            CompleteUploadProgress();
-
-            if (fileId != 0)
+            if (fileId != 0 && translations.Count > 0)
             {
-                WorkshopIdTextBox.Text = WorkshopItemIdParser.BuildUrl(fileId);
-                if (request.Mode == UploadMode.Create)
-                    _createdItemId = fileId;
-                RefreshModeControls();
+                foreach (var translation in translations)
+                {
+                    string step = LanguageName(translation.Language) + " · " + LocalizationService.Get("UploadingShort");
+                    ProgressText.Text = step;
+                    UploadProgressBar.IsIndeterminate = true;
+                    AddLog(step);
+
+                    var update = new UploadRequest(UploadMode.Update, fileId, "", null, translation.Title, null, translation.Description, "", null)
+                    { Language = translation.Language };
+
+                    try
+                    {
+                        var result = await _uploadService.SubmitAsync(update);
+                        if (!result.Success)
+                        {
+                            _failedRetries.Add(update);
+                            AddReleaseResultRow(LanguageName(translation.Language), success: false, detail: result.Result);
+                            AddLog(LanguageName(translation.Language) + " · " + LocalizationService.Format("UploadFailed", result.Result));
+                            continue;
+                        }
+
+                        _drafts.TryGetValue(translation.Language, out var tDraft);
+                        _baselines[(fileId, translation.Language)] = (tDraft.Title ?? string.Empty, translation.Description ?? Baseline(fileId, translation.Language)?.Body ?? "");
+                        AddReleaseResultRow(LanguageName(translation.Language), success: true);
+                        AddLog(LanguageName(translation.Language) + " · " + LocalizationService.Get("ProgressComplete"));
+                        if (result.NeedsWorkshopAgreement) needsAgreement = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        _failedRetries.Add(update);
+                        AddReleaseResultRow(LanguageName(translation.Language), success: false, detail: ex.Message);
+                        AddLog(LanguageName(translation.Language) + " · " + LocalizationService.Format("UploadFailed", ex.Message));
+                    }
+                }
             }
 
-            if (outcome.NeedsWorkshopAgreement)
+            UploadProgressBar.IsIndeterminate = false;
+            UpdateReleaseResultButtons(canOpenWorkshop: fileId != 0);
+
+            if (fileId != 0 && !string.IsNullOrWhiteSpace(_selectedFolder))
+                RecordRecentProject(_selectedFolder, fileId, _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
+
+            if (_failedRetries.Count > 0)
             {
-                MessageBoxResult agreement = MessageBox.Show(LocalizationService.Get("AgreementRequired"), LocalizationService.Get("NoticeTitle"), MessageBoxButton.YesNo, MessageBoxImage.Information);
-                if (agreement == MessageBoxResult.Yes)
+                SetStatusText(LocalizationService.Format("UploadFailed", $"{_failedRetries.Count}"), StatusTone.Warning);
+                SetLogExpanded(true);
+            }
+            else
+            {
+                CompleteUploadProgress();
+                string doneText = LocalizationService.Format(request.Mode == UploadMode.Create ? "UploadSucceeded" : "UpdateSucceeded", fileId);
+                SetStatusText(doneText, StatusTone.Success);
+            }
+
+            if (needsAgreement)
+            {
+                bool openAgreement = await ShowDialogAsync(
+                    "\uE7BA",
+                    LocalizationService.Get("AgreementDialogTitle"),
+                    LocalizationService.Get("AgreementRequired"),
+                    null,
+                    LocalizationService.Get("OpenAgreementButton"),
+                    LocalizationService.Get("DoneButton"));
+                if (openAgreement)
                     OpenUrl("https://steamcommunity.com/sharedfiles/workshoplegalagreement");
             }
         }
         catch (Exception ex)
         {
+            _failedRetries.Add(request);
             string message = LocalizationService.Format("UploadFailed", ex.Message);
-            SetStatusText(message, true);
+            AddReleaseResultRow(LanguageName(request.Language), success: false, detail: ex.Message);
+            UpdateReleaseResultButtons(canOpenWorkshop: fileId != 0);
+            ProgressPanel.Visibility = Visibility.Collapsed;
+            SetStatusText(message, StatusTone.Error);
             AddLog(message);
+            SetLogExpanded(true);
         }
         finally
         {
+            UploadProgressBar.IsIndeterminate = false;
             _isUploading = false;
             RefreshInteractiveState();
+            QueuePlan();
         }
     }
 
@@ -199,9 +533,11 @@ public partial class MainWindow
             ? Math.Max(0, Math.Min(1, (progress.NativeProgress - 0.2f) / 0.7f))
             : null;
         if (progress.Phase == UploadPhase.Committing)
-            UpdateUploadProgress(1);
+            UpdateUploadProgress(0.98, progress.Phase);
         else if (transferProgress.HasValue)
-            UpdateUploadProgress(transferProgress.Value);
+            UpdateUploadProgress(0.08 + transferProgress.Value * 0.88, progress.Phase);
+        else
+            UpdateUploadProgress(0.06, progress.Phase);
 
         int transferBucket = transferProgress.HasValue ? (int)(transferProgress.Value * 10) : -1;
         bool phaseChanged = _lastLoggedUploadPhase != progress.Phase;
@@ -223,11 +559,13 @@ public partial class MainWindow
     {
         try
         {
-            FileInfo[] files = new DirectoryInfo(request.FolderPath).EnumerateFiles("*", SearchOption.AllDirectories).ToArray();
-            long contentBytes = files.Sum(file => file.Length);
-            long previewBytes = new FileInfo(request.PreviewPath).Length;
             string target = request.Mode == UploadMode.Update ? request.WorkshopItemId.ToString() : LocalizationService.Get("NewWorkshopItem");
-            AddLog(LocalizationService.Format("UploadSummary", target, files.Length, FormatBytes(contentBytes), FormatBytes(previewBytes)));
+            int files = request.FolderPath.Length > 0 ? _selectedFolderFileCount : 0;
+            long bytes = request.FolderPath.Length > 0 ? _selectedFolderBytes : 0;
+            string previewSize = !string.IsNullOrWhiteSpace(request.PreviewPath) && File.Exists(request.PreviewPath)
+                ? FormatBytes(new FileInfo(request.PreviewPath).Length)
+                : LocalizationService.Get("SummaryKeepUnchanged");
+            AddLog(LocalizationService.Format("UploadSummary", target, files, FormatBytes(bytes), previewSize));
         }
         catch (Exception ex)
         {
@@ -248,53 +586,135 @@ public partial class MainWindow
         return $"{value:0.##} {units[unit]}";
     }
 
-    private async void WorkshopActionButton_Click(object sender, RoutedEventArgs e)
+    // ================================================================ Fetching existing Workshop metadata
+
+    private async void FetchWorkshopButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsBusy || IsDialogOpen)
+            return;
+
+        if (!WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong itemId))
+        {
+            SetStatus("ValidationWorkshopId", StatusTone.Error);
+            return;
+        }
+
+        await FetchWorkshopItemAsync(itemId, autoTriggered: false);
+    }
+
+    private async Task FetchWorkshopItemAsync(ulong itemId, bool autoTriggered)
     {
         if (IsBusy)
             return;
 
-        if (_mode == UploadMode.Create)
+        if (!(_steamSession.IsInitialized && _steamSession.IsLoggedOn))
         {
-            if (_createdItemId != 0)
-                OpenWorkshopInSteam(_createdItemId);
+            SetStatus("SteamLoginRequired", autoTriggered ? StatusTone.Warning : StatusTone.Error);
             return;
         }
-
-        if (!WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong itemId))
-        {
-            SetStatus("ValidationWorkshopId", true);
-            return;
-        }
-
-        if (!EnsureSteamConnected())
-            return;
 
         _isFetchingWorkshop = true;
         RefreshInteractiveState();
-        SetStatus("FetchingWorkshopInfo", false);
+        SetStatus("FetchingWorkshopInfo", StatusTone.Accent);
         AddLog(LocalizationService.Get("FetchingWorkshopInfo"));
+
         try
         {
-            WorkshopItemMetadata metadata = await _workshopMetadataService.GetAsync(itemId);
+            var results = await Task.WhenAll(ContentLanguages.Select(async language =>
+                (Language: language, Item: await _workshopMetadataService.GetAsync(itemId, language))));
+            var metadata = results.First(entry => entry.Language == _contentLanguage).Item;
+            SaveCurrentDraft();
+
+            // Directly sync all 5 languages from Steam Workshop while keeping any unsaved release notes.
+            foreach (var (language, item) in results)
+            {
+                _drafts.TryGetValue(language, out var draft);
+                _drafts[language] = (item.Title, item.Description, draft.Note ?? string.Empty);
+                _baselines[(itemId, language)] = (item.Title, item.Description);
+            }
+
+            _onlineSnapshot = metadata;
+            _suppressUiEvents = true;
             WorkshopIdTextBox.Text = metadata.Url;
-            TitleTextBox.Text = metadata.Title;
-            TagsTextBox.Text = string.Join(" | ", metadata.Tags);
-            DescriptionTextBox.Text = metadata.Description;
-            SelectVisibility(metadata.Visibility, false);
+            SetTags(metadata.Tags);
+            DisplayDraft();
+            _suppressUiEvents = false;
+
+            // Sync cover image directly from Steam Workshop as well, clearing any stale local preview override.
+            ClearLocalPreview(writeLog: false);
+
+            if (!string.IsNullOrWhiteSpace(_selectedFolder))
+                RecordRecentProject(_selectedFolder, metadata.ItemId, metadata.Title, memorizeDrafts: true);
+
+            EnterWorkspace();
+            if (_selectedFolder.Length == 0) PageOnly.IsChecked = true;
+            Nav1.IsChecked = true;
+            RefreshOnlineInfoBanner();
+            RefreshPreviewInfo();
             ResetUploadProgress();
-            SetStatus("WorkshopInfoFetchedStatus", false);
+            SetStatus("WorkshopInfoFetchedStatus", StatusTone.Success);
             AddLog(LocalizationService.Format("WorkshopInfoFetched", metadata.Title));
         }
         catch (Exception ex)
         {
             string message = LocalizationService.Format("WorkshopInfoFetchFailed", ex.Message);
-            SetStatusText(message, true);
+            SetStatusText(message, autoTriggered ? StatusTone.Warning : StatusTone.Error);
             AddLog(message);
         }
         finally
         {
             _isFetchingWorkshop = false;
             RefreshInteractiveState();
+        }
+    }
+
+    private void OpenWorkshopButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong itemId))
+            OpenWorkshopInSteam(itemId);
+    }
+
+    private void RefreshOnlineInfoBanner()
+    {
+        if (_mode != UploadMode.Update || _onlineSnapshot is null)
+        {
+            OnlineInfoText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        OnlineInfoText.Text = LocalizationService.Format(
+            "OnlineSummaryFormat",
+            _onlineSnapshot.Title,
+            GetVisibilityDisplayName(_onlineSnapshot.Visibility),
+            _onlineSnapshot.Tags.Count);
+        OnlineInfoText.Visibility = Visibility.Visible;
+    }
+
+    private async Task LoadOnlinePreviewAsync(string url)
+    {
+        int version = ++_onlinePreviewLoadVersion;
+        try
+        {
+            byte[] data = await PreviewHttpClient.GetByteArrayAsync(url);
+            if (version != _onlinePreviewLoadVersion || !string.IsNullOrWhiteSpace(_previewPath))
+                return;
+
+            using MemoryStream stream = new(data);
+            BitmapImage bitmap = new();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+
+            PreviewImage.Source = bitmap;
+            PreviewPlaceholder.Visibility = Visibility.Collapsed;
+            OnlinePreviewBadge.Visibility = Visibility.Visible;
+            ClearPreviewButton.Visibility = Visibility.Collapsed;
+        }
+        catch
+        {
+            // Online preview is purely informational; ignore network errors silently.
         }
     }
 }
