@@ -14,7 +14,7 @@ public partial class App : System.Windows.Application
 
     private static readonly string StartupLogPath = AppDataPaths.StartupLogPath;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
@@ -33,6 +33,22 @@ public partial class App : System.Windows.Application
         }
 
         base.OnStartup(e);
+
+        if (e.Args.Length > 0)
+        {
+            CliOutcome outcome = await CliRunner.RunAsync(e.Args);
+            if (string.IsNullOrWhiteSpace(outcome.OpenFolder))
+            {
+                Shutdown(outcome.ExitCode);
+                return;
+            }
+
+            MainWindow configuredWindow = new(outcome.OpenFolder, outcome.SkipInitialOnlineSync);
+            MainWindow = configuredWindow;
+            configuredWindow.Show();
+            return;
+        }
+
         MainWindow window = new();
         MainWindow = window;
         window.Show();

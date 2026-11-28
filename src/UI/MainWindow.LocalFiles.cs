@@ -12,7 +12,7 @@ namespace SteamworkUploader;
 
 public partial class MainWindow
 {
-    private async Task LoadFolderAsync(string folderPath, bool fromHistory = false)
+    private async Task LoadFolderAsync(string folderPath, bool fromHistory = false, bool syncOnline = true)
     {
         try
         {
@@ -75,7 +75,8 @@ public partial class MainWindow
                         QueuePlan();
                         AddLog(LocalizationService.Format("FolderLinkedWorkshop", remembered.WorkshopId));
 
-                        await FetchWorkshopItemAsync(remembered.WorkshopId, autoTriggered: true);
+                        if (syncOnline)
+                            await FetchWorkshopItemAsync(remembered.WorkshopId, autoTriggered: true);
                         return;
                     }
 

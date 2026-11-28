@@ -67,9 +67,13 @@ public partial class MainWindow : Window
     private int _lastLoggedTransferBucket = -1;
     private double _uploadContentProgress;
     private TaskCompletionSource<bool>? _dialogCompletion;
+    private readonly string? _initialProjectFolder;
+    private readonly bool _skipInitialOnlineSync;
 
-    public MainWindow()
+    public MainWindow(string? initialProjectFolder = null, bool skipInitialOnlineSync = false)
     {
+        _initialProjectFolder = initialProjectFolder;
+        _skipInitialOnlineSync = skipInitialOnlineSync;
         InitializeComponent();
         _settings = _settingsService.Load();
 
@@ -147,6 +151,9 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => ResizeWorkspace();
         QueuePlan();
         InitializeSteam();
+
+        if (_initialProjectFolder is { Length: > 0 } folder && Directory.Exists(folder))
+            _ = LoadFolderAsync(folder, fromHistory: true, syncOnline: !_skipInitialOnlineSync);
     }
 
     private void ApplySavedWindowBounds()

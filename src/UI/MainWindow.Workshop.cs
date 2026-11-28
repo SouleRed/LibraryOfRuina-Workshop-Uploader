@@ -406,7 +406,10 @@ public partial class MainWindow
                         RecordRecentProject(request.FolderPath, fileId, request.Title ?? _onlineSnapshot?.Title ?? TitleTextBox.Text);
 
                     _drafts.TryGetValue(request.Language, out var savedDraft);
-                    _baselines[(fileId, request.Language)] = (savedDraft.Title ?? string.Empty, request.Description ?? Baseline(fileId, request.Language)?.Body ?? "");
+                    var prevBaseline = Baseline(fileId, request.Language);
+                    _baselines[(fileId, request.Language)] = (
+                        request.Title ?? prevBaseline?.Title ?? savedDraft.Title ?? string.Empty,
+                        request.Description ?? prevBaseline?.Body ?? string.Empty);
 
                     if (request.Mode == UploadMode.Create)
                     {
@@ -425,13 +428,15 @@ public partial class MainWindow
                     _onlineSnapshot = new WorkshopItemMetadata(
                         fileId,
                         WorkshopItemIdParser.BuildUrl(fileId),
-                        savedDraft.Title ?? _onlineSnapshot?.Title ?? string.Empty,
+                        _baselines[(fileId, request.Language)].Title,
                         _tags.ToArray(),
                         _baselines[(fileId, request.Language)].Body,
                         request.Visibility ?? _onlineSnapshot?.Visibility ?? WorkshopVisibility.Private,
                         _onlineSnapshot?.PreviewImageUrl);
+                    _suppressUiEvents = true;
                     _visibility = null;
                     SyncVisibilityRadios();
+                    _suppressUiEvents = false;
                     ClearPublishedNotes();
                     PageOnly.IsChecked = true;
                     RememberPublishedCover(request);
@@ -510,6 +515,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _failedRetries.Add(request);
+            _failedRetries.AddRange(translations);
             string message = LocalizationService.Format("UploadFailed", ex.Message);
             AddReleaseResultRow(LanguageName(request.Language), success: false, detail: ex.Message);
             UpdateReleaseResultButtons(canOpenWorkshop: fileId != 0);
