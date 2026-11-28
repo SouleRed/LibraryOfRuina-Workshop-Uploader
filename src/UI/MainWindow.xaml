@@ -48,7 +48,6 @@
                     <RowDefinition Height="54" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- ======================================================== Title bar -->
@@ -215,7 +214,7 @@
                 </Grid>
 
                 <!-- ======================================================== Workspace Body -->
-                <Grid Grid.Row="1" Margin="24,16,24,14">
+                <Grid x:Name="WorkspaceGrid" Grid.Row="1" Margin="24,16,24,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -256,12 +255,10 @@
                                 Style="{StaticResource GhostButtonStyle}"
                                 Click="ProjectMenu_Click">
                             <StackPanel Orientation="Horizontal">
-                                <Border Width="44" Height="44" CornerRadius="8" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1">
-                                    <Grid>
+                                <Border Width="44" Height="44" CornerRadius="0" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" Padding="0" SnapsToDevicePixels="True">
+                                    <Grid ClipToBounds="True">
                                         <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        <Border CornerRadius="7" ClipToBounds="True">
-                                            <Image Source="{Binding Source, ElementName=PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                        </Border>
+                                        <Image Source="{Binding Source, ElementName=PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                                     </Grid>
                                 </Border>
                                 <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
@@ -412,7 +409,7 @@
                                 </Border>
 
                                 <UniformGrid Columns="2" Margin="0,12,0,0">
-                                    <RadioButton x:Name="ModeCreateRadio" GroupName="UploadMode" Style="{StaticResource ModeCardRadioStyle}" Margin="0,0,4,0" Checked="ModeCreateRadio_Checked">
+                                    <RadioButton x:Name="ModeCreateRadio" GroupName="UploadMode" Style="{StaticResource ModeCardRadioStyle}" Margin="0,0,4,0" Click="ModeCreateRadio_Click">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource GoldBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -421,7 +418,7 @@
                                             <TextBlock Text="{DynamicResource ModeCreateDescription}" FontSize="11" Opacity="0.72" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </RadioButton>
-                                    <RadioButton x:Name="ModeUpdateRadio" GroupName="UploadMode" Style="{StaticResource ModeCardRadioStyle}" Margin="4,0,0,0" Checked="ModeUpdateRadio_Checked">
+                                    <RadioButton x:Name="ModeUpdateRadio" GroupName="UploadMode" Style="{StaticResource ModeCardRadioStyle}" Margin="4,0,0,0" Click="ModeUpdateRadio_Click">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE895;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource GoldBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -436,8 +433,8 @@
                     </Popup>
 
                     <!-- ==================== Workspace Tabs (工坊文案 / 文件与封面 / 本次发布[窄屏]) -->
-                    <Grid Grid.Row="1" Grid.Column="0" Margin="0,0,0,14">
-                        <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource BorderBrush}" />
+                    <Grid Grid.Row="1" Grid.Column="0" Margin="0,0,0,0">
+                        <Border Height="1" VerticalAlignment="Bottom" Margin="-10,0,-4,0" Background="{StaticResource BorderBrush}" />
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="Nav1" GroupName="Workspace" Style="{StaticResource WorkspaceTabRadioStyle}" IsChecked="True" Content="{DynamicResource CopyTab}" Checked="WorkspaceTab_Checked" />
                             <RadioButton x:Name="Nav0" GroupName="Workspace" Style="{StaticResource WorkspaceTabRadioStyle}" Margin="24,0,0,0" Content="{DynamicResource FilesCover}" Checked="WorkspaceTab_Checked" />
@@ -458,7 +455,7 @@
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Padding="0,0,4,0">
-                        <StackPanel x:Name="FormPanel" Margin="0,0,0,8">
+                        <StackPanel x:Name="FormPanel" Margin="0,14,0,16">
 
                             <!-- TAB 1: Workshop Copy (5-language editor) -->
                             <Border Style="{StaticResource CardStyle}" Visibility="{Binding IsChecked, ElementName=Nav1, Converter={StaticResource ShowWhenSelected}}">
@@ -666,53 +663,83 @@
                                         <StackPanel Grid.Column="0">
                                             <TextBlock Text="{DynamicResource PreviewLabel}" Style="{StaticResource FieldLabelStyle}" />
                                             <Border x:Name="PreviewDropZone"
-                                                    Width="212"
-                                                    Height="212"
+                                                    HorizontalAlignment="Left"
                                                     Background="{StaticResource InputBrush}"
                                                     BorderBrush="{StaticResource BorderBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="8"
+                                                    CornerRadius="0"
+                                                    Padding="0"
+                                                    SnapsToDevicePixels="True"
                                                     Cursor="Hand"
                                                     ToolTip="{DynamicResource ChoosePreview}"
                                                     MouseLeftButtonUp="PreviewDropZone_MouseLeftButtonUp">
                                                 <Grid ClipToBounds="True">
-                                                    <Image x:Name="PreviewImage" Margin="2" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0">
-                                                        <Grid Width="42" Height="42" HorizontalAlignment="Center">
-                                                            <Border Width="28" Height="28" BorderBrush="{StaticResource GoldDarkBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-                                                                <Border.RenderTransform>
-                                                                    <RotateTransform Angle="45" />
-                                                                </Border.RenderTransform>
-                                                            </Border>
-                                                            <TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                        </Grid>
-                                                        <TextBlock Text="{DynamicResource PreviewMissing}" Foreground="{StaticResource TextGoldBrush}" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0" />
-                                                        <TextBlock Text="{DynamicResource PreviewRequirement}" Foreground="{StaticResource TextFaintBrush}" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                    <Rectangle Margin="6" RadiusX="5" RadiusY="5" Stroke="{StaticResource BorderBrush}" StrokeDashArray="4,3" StrokeThickness="1" IsHitTestVisible="False" />
+                                                    <Image x:Name="PreviewImage"
+                                                           MaxWidth="210"
+                                                           MaxHeight="210"
+                                                           Margin="0"
+                                                           Stretch="Uniform"
+                                                           SnapsToDevicePixels="True"
+                                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    <Grid x:Name="PreviewPlaceholder" Width="210" Height="210">
+                                                        <Rectangle Margin="8" RadiusX="0" RadiusY="0" Stroke="{StaticResource BorderBrush}" StrokeDashArray="4,3" StrokeThickness="1" SnapsToDevicePixels="True" IsHitTestVisible="False" />
+                                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0">
+                                                            <Grid Width="42" Height="42" HorizontalAlignment="Center">
+                                                                <Border Width="28" Height="28" BorderBrush="{StaticResource GoldDarkBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                                                    <Border.RenderTransform>
+                                                                        <RotateTransform Angle="45" />
+                                                                    </Border.RenderTransform>
+                                                                </Border>
+                                                                <TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Grid>
+                                                            <TextBlock Text="{DynamicResource PreviewMissing}" Foreground="{StaticResource TextGoldBrush}" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0" />
+                                                            <TextBlock Text="{DynamicResource PreviewRequirement}" Foreground="{StaticResource TextFaintBrush}" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                        </StackPanel>
+                                                    </Grid>
                                                     <Border x:Name="OnlinePreviewBadge"
                                                             HorizontalAlignment="Left"
                                                             VerticalAlignment="Bottom"
-                                                            Margin="8"
-                                                            Padding="8,3"
-                                                            CornerRadius="4"
-                                                            Background="#E0131312"
+                                                            Margin="6"
+                                                            Padding="7,3"
+                                                            CornerRadius="0"
+                                                            Background="#E6131312"
                                                             BorderBrush="{StaticResource BorderStrongBrush}"
                                                             BorderThickness="1"
+                                                            IsHitTestVisible="False"
                                                             Visibility="Collapsed">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Opacity" Value="0" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PreviewDropZone}" Value="True">
+                                                                        <Setter Property="Opacity" Value="1" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
                                                         <TextBlock Text="{DynamicResource OnlinePreviewBadge}" FontSize="11" Foreground="{StaticResource GoldLightBrush}" />
                                                     </Border>
                                                     <Button x:Name="ClearPreviewButton"
-                                                            Style="{StaticResource TinyIconButtonStyle}"
                                                             Width="24" Height="24"
                                                             Background="#E6131312"
                                                             Foreground="{StaticResource GoldLightBrush}"
                                                             HorizontalAlignment="Right"
                                                             VerticalAlignment="Top"
-                                                            Margin="8"
+                                                            Margin="6"
                                                             ToolTip="{DynamicResource ClearPreviewTooltip}"
                                                             Visibility="Collapsed"
-                                                            Click="ClearPreviewButton_Click" />
+                                                            Click="ClearPreviewButton_Click">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource TinyIconButtonStyle}">
+                                                                <Setter Property="Opacity" Value="0" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PreviewDropZone}" Value="True">
+                                                                        <Setter Property="Opacity" Value="1" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                 </Grid>
                                             </Border>
                                             <TextBlock x:Name="PreviewInfoText"
@@ -794,12 +821,22 @@
                         </StackPanel>
                     </ScrollViewer>
 
+                    <!-- Compact-mode host so the Release tab scrolls and clips identically to the editor tabs -->
+                    <ScrollViewer x:Name="CompactInspectorScroll"
+                                  Grid.Row="2"
+                                  Grid.Column="0"
+                                  Style="{StaticResource OuterScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="0,0,4,0"
+                                  Visibility="Collapsed" />
+
                     <!-- ==================== Right-hand Release Inspector Card -->
                     <Border x:Name="InspectorCard"
                             Grid.Row="1"
                             Grid.RowSpan="2"
                             Grid.Column="1"
-                            Margin="16,0,0,0"
+                            Margin="16,0,0,14"
                             Background="{StaticResource SurfaceBrush}"
                             BorderBrush="{StaticResource BorderBrush}"
                             BorderThickness="1"
@@ -822,13 +859,14 @@
                                            FontWeight="SemiBold" />
                             </Border>
                             <Grid Grid.Row="1">
-                                <ScrollViewer x:Name="InspectorEditScroll" Style="{StaticResource OuterScrollViewerStyle}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
+                                <ScrollViewer x:Name="InspectorEditScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0" PreviewMouseWheel="InspectorEditScroll_PreviewMouseWheel">
                                     <StackPanel>
 
                                         <!-- Edit / Plan view -->
                                         <StackPanel x:Name="InspectorEdit">
                                             <!-- Release scope switches (Update mode only) -->
-                                            <Border Background="{StaticResource InputBrush}"
+                                            <Border x:Name="ScopeBorder"
+                                                    Background="{StaticResource InputBrush}"
                                                     BorderBrush="{StaticResource BorderBrush}"
                                                     BorderThickness="1"
                                                     CornerRadius="8"
@@ -862,7 +900,7 @@
                                                 </StackPanel>
                                             </Button>
 
-                                            <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,12" />
+                                            <Border x:Name="InspectorDivider" Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,12" />
 
                                             <!-- Visibility 2x2 grid -->
                                             <TextBlock Text="{DynamicResource VisibilityHeading}" Style="{StaticResource FieldLabelStyle}" />
@@ -1096,14 +1134,19 @@
                     </Border>
                 </Grid>
 
-                <!-- ======================================================== Log drawer -->
+                <!-- ======================================================== Log drawer (overlay, does not squeeze workspace) -->
                 <Border x:Name="LogDrawer"
-                        Grid.Row="2"
+                        Grid.Row="1"
+                        VerticalAlignment="Bottom"
+                        Panel.ZIndex="20"
                         Height="196"
-                        Background="#F8141412"
-                        BorderBrush="{StaticResource BorderBrush}"
+                        Background="#FA141412"
+                        BorderBrush="{StaticResource BorderStrongBrush}"
                         BorderThickness="0,1,0,0"
                         Visibility="Collapsed">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="90" Opacity="0.65" />
+                    </Border.Effect>
                     <Grid Margin="20,8,20,10">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -1148,7 +1191,7 @@
                 </Border>
 
                 <!-- ======================================================== Bottom Action Bar -->
-                <Border Grid.Row="3"
+                <Border Grid.Row="2"
                         Background="{StaticResource ActionBarBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,1,0,0"

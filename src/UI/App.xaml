@@ -16,7 +16,6 @@
             <Color x:Key="WindowColor">#131312</Color>
             <Color x:Key="SurfaceColor">#191917</Color>
             <Color x:Key="CardColor">#1F1E1B</Color>
-            <Color x:Key="RailColor">#181715</Color>
             <Color x:Key="InputColor">#141412</Color>
             <Color x:Key="GoldColor">#D8B878</Color>
             <Color x:Key="GoldLightColor">#F3E4B8</Color>
@@ -28,12 +27,10 @@
             <Color x:Key="DangerColor">#E26565</Color>
             <Color x:Key="WarningColor">#E5A94C</Color>
             <Color x:Key="SuccessColor">#8FC27A</Color>
-            <Color x:Key="CrimsonColor">#8C3832</Color>
 
             <SolidColorBrush x:Key="WindowBrush" Color="{StaticResource WindowColor}" />
             <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
             <SolidColorBrush x:Key="CardBrush" Color="{StaticResource CardColor}" />
-            <SolidColorBrush x:Key="RailBrush" Color="{StaticResource RailColor}" />
             <SolidColorBrush x:Key="InputBrush" Color="{StaticResource InputColor}" />
             <SolidColorBrush x:Key="GoldBrush" Color="{StaticResource GoldColor}" />
             <SolidColorBrush x:Key="GoldLightBrush" Color="{StaticResource GoldLightColor}" />
@@ -45,10 +42,8 @@
             <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
             <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
             <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
-            <SolidColorBrush x:Key="CrimsonBrush" Color="{StaticResource CrimsonColor}" />
             <SolidColorBrush x:Key="BorderBrush" Color="#2E2C27" />
             <SolidColorBrush x:Key="BorderStrongBrush" Color="#59D8B878" />
-            <SolidColorBrush x:Key="BorderBrightBrush" Color="#99D8B878" />
             <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="GoldDimBrush" Color="#1AD8B878" />
             <SolidColorBrush x:Key="GoldHoverBrush" Color="#16D8B878" />
@@ -65,10 +60,6 @@
             <LinearGradientBrush x:Key="SegmentSelectedBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Offset="0" Color="#3AD8B878" />
                 <GradientStop Offset="1" Color="#24D8B878" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="GoldRuleBrush" StartPoint="0,0" EndPoint="1,0">
-                <GradientStop Offset="0" Color="#66D8B878" />
-                <GradientStop Offset="1" Color="#00D8B878" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="GoldRuleCenterBrush" StartPoint="0,0" EndPoint="1,0">
                 <GradientStop Offset="0" Color="#00D8B878" />
@@ -985,7 +976,7 @@
                             <Grid Background="{TemplateBinding Background}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition x:Name="ScrollBarColumn" Width="14" />
                                 </Grid.ColumnDefinitions>
                                 <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
                                                         Grid.Column="0"
@@ -1004,6 +995,9 @@
                                            Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
                             </Grid>
                             <ControlTemplate.Triggers>
+                                <Trigger Property="VerticalScrollBarVisibility" Value="Disabled">
+                                    <Setter TargetName="ScrollBarColumn" Property="Width" Value="0" />
+                                </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="1" />
                                 </Trigger>

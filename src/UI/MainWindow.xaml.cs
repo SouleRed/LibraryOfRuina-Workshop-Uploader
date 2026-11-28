@@ -299,13 +299,7 @@ public partial class MainWindow : Window
 
         _settings.IsMaximized = WindowState == WindowState.Maximized;
         _settings.LogExpanded = _logExpanded;
-
-        if (!string.IsNullOrWhiteSpace(_selectedFolder))
-        {
-            SaveCurrentDraft();
-            WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong currentId);
-            RecordRecentProject(_selectedFolder, currentId, _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
-        }
+        SaveActiveProjectIfNeeded();
 
         LocalizationService.LanguageChanged -= LocalizationService_LanguageChanged;
         _steamSession.DiagnosticReceived -= SteamSession_DiagnosticReceived;
@@ -505,12 +499,8 @@ public partial class MainWindow : Window
 
     // ================================================================ Mode, visibility & language
 
-    private void SetMode(UploadMode mode, bool writeLog = true)
+    private void SetMode(UploadMode mode)
     {
-        if (IsBusy && writeLog)
-            return;
-
-        if (writeLog) { ProjectMenu.IsOpen = false; Nav0.IsChecked = true; }
         bool changed = _mode != mode;
         _mode = mode;
 
@@ -537,9 +527,6 @@ public partial class MainWindow : Window
         RefreshVisibilityControls();
         RefreshPreviewInfo();
         ResetUploadProgress();
-
-        if (writeLog && changed)
-            AddLog(LocalizationService.Get(mode == UploadMode.Create ? "ModeCreateSelected" : "ModeUpdateSelected"));
     }
 
     private void SyncVisibilityRadios()
@@ -629,16 +616,16 @@ public partial class MainWindow : Window
         target.Foreground = (Brush)FindResource(brushKey);
     }
 
-    private void ModeCreateRadio_Checked(object sender, RoutedEventArgs e)
+    private void ModeCreateRadio_Click(object sender, RoutedEventArgs e)
     {
         if (!_suppressUiEvents)
-            SetMode(UploadMode.Create);
+            StartFreshSession(UploadMode.Create);
     }
 
-    private void ModeUpdateRadio_Checked(object sender, RoutedEventArgs e)
+    private void ModeUpdateRadio_Click(object sender, RoutedEventArgs e)
     {
         if (!_suppressUiEvents)
-            SetMode(UploadMode.Update);
+            StartFreshSession(UploadMode.Update);
     }
 
     private void VisibilityRadio_Checked(object sender, RoutedEventArgs e)
@@ -837,7 +824,7 @@ public partial class MainWindow : Window
 
     // ================================================================ Recent projects
 
-    private void RecordRecentProject(string folderPath, ulong workshopId, string title, bool memorizeDrafts = false)
+    private void RecordRecentProject(string folderPath, ulong workshopId, string title)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
             return;
@@ -853,28 +840,15 @@ public partial class MainWindow : Window
                 ? existing!.Title
                 : Path.GetFileName(fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 
-        List<string> tags = memorizeDrafts
-            ? _tags.ToList()
-            : existing?.Tags?.ToList() ?? [];
-
-        List<LocalizedCopy> copies = memorizeDrafts
-            ? ContentLanguages
-                .Where(lang => _drafts.TryGetValue(lang, out var d) && (!string.IsNullOrEmpty(d.Title) || !string.IsNullOrEmpty(d.Body)))
-                .Select(lang =>
-                {
-                    var d = _drafts[lang];
-                    return new LocalizedCopy { Language = lang, Title = d.Title, Description = d.Body };
-                })
-                .ToList()
-            : existing?.Copies?.Select(c => new LocalizedCopy { Language = c.Language, Title = c.Title, Description = c.Description }).ToList() ?? [];
-
-        bool memorized = memorizeDrafts || (existing?.MetadataMemorized ?? false);
-        string previewPath = memorizeDrafts
-            ? (effectiveId == 0 ? _previewPath : string.Empty)
-            : existing?.PreviewPath ?? string.Empty;
-        string previewImageUrl = memorizeDrafts
-            ? (_onlineSnapshot?.PreviewImageUrl ?? existing?.PreviewImageUrl ?? string.Empty)
-            : existing?.PreviewImageUrl ?? string.Empty;
+        List<LocalizedCopy> copies = ContentLanguages
+            .Where(lang => _drafts.TryGetValue(lang, out var d)
+                && (!string.IsNullOrEmpty(d.Title) || !string.IsNullOrEmpty(d.Body) || !string.IsNullOrEmpty(d.Note)))
+            .Select(lang =>
+            {
+                var d = _drafts[lang];
+                return new LocalizedCopy { Language = lang, Title = d.Title, Description = d.Body, ChangeLog = d.Note };
+            })
+            .ToList();
 
         if (existing is not null)
             _settings.RecentProjects.Remove(existing);
@@ -884,11 +858,15 @@ public partial class MainWindow : Window
             FolderPath = fullPath,
             WorkshopId = effectiveId,
             Title = effectiveTitle,
-            PreviewPath = previewPath,
-            PreviewImageUrl = previewImageUrl,
-            Tags = tags,
+            PreviewPath = effectiveId == 0 ? _previewPath : string.Empty,
+            PreviewImageUrl = _onlineSnapshot?.PreviewImageUrl ?? existing?.PreviewImageUrl ?? string.Empty,
+            LastContentLanguage = _contentLanguage,
+            PageOnly = PageOnly.IsChecked == true,
+            IncludeDescription = IncludeDescription.IsChecked == true,
+            Visibility = _visibility,
+            Tags = _tags.ToList(),
             Copies = copies,
-            MetadataMemorized = memorized,
+            MetadataMemorized = true,
             LastUsed = DateTime.UtcNow
         });
 
@@ -950,7 +928,7 @@ public partial class MainWindow : Window
         }
 
         ProjectMenu.IsOpen = false;
-        await LoadFolderAsync(view.FolderPath);
+        await LoadFolderAsync(view.FolderPath, fromHistory: true);
     }
 
     private void RecentRemove_Click(object sender, RoutedEventArgs e)

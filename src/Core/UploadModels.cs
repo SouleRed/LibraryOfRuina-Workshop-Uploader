@@ -141,6 +141,7 @@ public sealed class LocalizedCopy
     public string Language { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public string ChangeLog { get; set; } = string.Empty;
 }
 
 public sealed class RecentProject
@@ -150,6 +151,10 @@ public sealed class RecentProject
     public string Title { get; set; } = string.Empty;
     public string PreviewPath { get; set; } = string.Empty;
     public string PreviewImageUrl { get; set; } = string.Empty;
+    public string LastContentLanguage { get; set; } = string.Empty;
+    public bool PageOnly { get; set; }
+    public bool IncludeDescription { get; set; }
+    public WorkshopVisibility? Visibility { get; set; }
     public List<string> Tags { get; set; } = [];
     public List<LocalizedCopy> Copies { get; set; } = [];
     public bool MetadataMemorized { get; set; }

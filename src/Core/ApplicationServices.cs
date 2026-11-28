@@ -107,6 +107,7 @@ public sealed class SettingsService
             project.Title ??= string.Empty;
             project.PreviewPath ??= string.Empty;
             project.PreviewImageUrl ??= string.Empty;
+            project.LastContentLanguage ??= string.Empty;
             project.Tags ??= [];
             project.Copies ??= [];
             project.Copies.RemoveAll(copy => copy is null || string.IsNullOrWhiteSpace(copy.Language));
@@ -114,6 +115,7 @@ public sealed class SettingsService
             {
                 copy.Title ??= string.Empty;
                 copy.Description ??= string.Empty;
+                copy.ChangeLog ??= string.Empty;
             }
         }
         return settings;

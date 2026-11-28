@@ -403,7 +403,7 @@ public partial class MainWindow
                 if (fileId != 0)
                 {
                     if (request.FolderPath.Length > 0)
-                        RecordRecentProject(request.FolderPath, fileId, request.Title ?? _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
+                        RecordRecentProject(request.FolderPath, fileId, request.Title ?? _onlineSnapshot?.Title ?? TitleTextBox.Text);
 
                     _drafts.TryGetValue(request.Language, out var savedDraft);
                     _baselines[(fileId, request.Language)] = (savedDraft.Title ?? string.Empty, request.Description ?? Baseline(fileId, request.Language)?.Body ?? "");
@@ -480,7 +480,7 @@ public partial class MainWindow
             UpdateReleaseResultButtons(canOpenWorkshop: fileId != 0);
 
             if (fileId != 0 && !string.IsNullOrWhiteSpace(_selectedFolder))
-                RecordRecentProject(_selectedFolder, fileId, _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
+                RecordRecentProject(_selectedFolder, fileId, _onlineSnapshot?.Title ?? TitleTextBox.Text);
 
             if (_failedRetries.Count > 0)
             {
@@ -644,7 +644,7 @@ public partial class MainWindow
             ClearLocalPreview(writeLog: false);
 
             if (!string.IsNullOrWhiteSpace(_selectedFolder))
-                RecordRecentProject(_selectedFolder, metadata.ItemId, metadata.Title, memorizeDrafts: true);
+                RecordRecentProject(_selectedFolder, metadata.ItemId, metadata.Title);
 
             EnterWorkspace();
             if (_selectedFolder.Length == 0) PageOnly.IsChecked = true;

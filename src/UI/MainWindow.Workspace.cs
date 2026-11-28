@@ -16,6 +16,7 @@ public partial class MainWindow
     private (ulong Id, string Path) _publishedCover;
     private bool _planQueued;
     private bool? _compact;
+    private bool _denseInspector;
     private int _lastEditorTab = 1;
     private RadioButton? _reviewReturnTab;
 
@@ -25,20 +26,69 @@ public partial class MainWindow
             _publishedCover = (id, request.PreviewPath);
     }
 
-    private void OpenLink_Click(object sender, RoutedEventArgs e)
+    private void SaveActiveProjectIfNeeded()
     {
-        EnterWorkspace();
-        SetMode(UploadMode.Update, writeLog: false);
-        PageOnly.IsChecked = true;
-        Nav0.IsChecked = true;
-        WorkshopIdTextBox.Focus();
+        if (string.IsNullOrWhiteSpace(_selectedFolder))
+            return;
+
+        SaveCurrentDraft();
+        WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong currentId);
+        RecordRecentProject(_selectedFolder, currentId, _onlineSnapshot?.Title ?? TitleTextBox.Text);
+    }
+
+    private void ResetWorkspace(UploadMode mode, bool pageOnly = false)
+    {
+        _onlinePreviewLoadVersion++;
+        _publishedCover = default;
+        _selectedFolder = string.Empty;
+        _selectedFolderFileCount = 0;
+        _selectedFolderBytes = 0;
+        _selectedFolderInfoStatus = null;
+
+        SetFolderPathText(string.Empty);
+        RefreshFolderInfoBanner();
+        ResetTranslationContext();
+
+        _suppressUiEvents = true;
+        WorkshopIdTextBox.Clear();
+        SetTags([]);
+        PageOnly.IsChecked = pageOnly;
+        IncludeDescription.IsChecked = false;
+        _visibility = mode == UploadMode.Create ? WorkshopVisibility.Private : null;
+        SelectContentLanguage(DefaultContentLanguage());
+        _suppressUiEvents = false;
+
+        ClearLocalPreview(writeLog: false);
+        ClearPreviewImageVisual();
+        SetMode(mode);
+        RefreshCounters();
+        RefreshRecentList();
         QueuePlan();
     }
+
+    private void StartFreshSession(UploadMode mode, bool pageOnly = false)
+    {
+        if (IsBusy)
+            return;
+
+        ProjectMenu.IsOpen = false;
+        SaveActiveProjectIfNeeded();
+        ResetWorkspace(mode, pageOnly);
+        EnterWorkspace();
+        Nav0.IsChecked = true;
+        if (mode == UploadMode.Update)
+            WorkshopIdTextBox.Focus();
+        AddLog(LocalizationService.Get(mode == UploadMode.Create ? "ModeCreateSelected" : "ModeUpdateSelected"));
+    }
+
+    private void OpenLink_Click(object sender, RoutedEventArgs e) => StartFreshSession(UploadMode.Update, pageOnly: true);
 
     private void BackToWelcome_Click(object sender, RoutedEventArgs e)
     {
         ProjectMenu.IsOpen = false;
         if (IsBusy || IsDialogOpen) return;
+        SaveActiveProjectIfNeeded();
+        ResetWorkspace(UploadMode.Create);
         Welcome.Visibility = Visibility.Visible;
         ActionButton.Visibility = Visibility.Collapsed;
     }
@@ -84,10 +134,11 @@ public partial class MainWindow
             : L(request.Mode == UploadMode.Create ? "NewWorkshopItem" : "WorkshopIdLabelUpdate");
 
         PlanRowsPanel.Children.Clear();
+        bool dense = _denseInspector;
 
         void AddPlanRow(string label, string value, string valueBrushKey, bool bold = false)
         {
-            var grid = new Grid { Margin = new Thickness(0, 3.5, 0, 3.5) };
+            var grid = new Grid { Margin = dense ? new Thickness(0, 1.5, 0, 1.5) : new Thickness(0, 3.5, 0, 3.5) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -95,7 +146,7 @@ public partial class MainWindow
             {
                 Text = label,
                 Foreground = (Brush)FindResource("TextMutedBrush"),
-                FontSize = 12,
+                FontSize = dense ? 11.5 : 12,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 0, 12, 0)
             };
@@ -103,11 +154,12 @@ public partial class MainWindow
             {
                 Text = value,
                 Foreground = (Brush)FindResource(valueBrushKey),
-                FontSize = 12,
+                FontSize = dense ? 11.5 : 12,
                 FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 TextAlignment = TextAlignment.Right,
-                TextWrapping = TextWrapping.Wrap
+                TextWrapping = dense ? TextWrapping.NoWrap : TextWrapping.Wrap,
+                TextTrimming = dense ? TextTrimming.CharacterEllipsis : TextTrimming.None
             };
             Grid.SetColumn(valueText, 1);
             grid.Children.Add(labelText);
@@ -124,7 +176,7 @@ public partial class MainWindow
         {
             AddPlanRow(L("SummaryRowFolder"), L("ValidationFolder"), "DangerBrush");
         }
-        else
+        else if (!dense)
         {
             AddPlanRow(L("SummaryRowFolder"), keep, "TextFaintBrush");
         }
@@ -134,7 +186,7 @@ public partial class MainWindow
         {
             AddPlanRow(L("SummaryRowPreview"), Path.GetFileName(request.PreviewPath), _previewOversized ? "DangerBrush" : "GoldLightBrush", bold: true);
         }
-        else
+        else if (!dense || request.Mode == UploadMode.Create)
         {
             AddPlanRow(L("SummaryRowPreview"), request.Mode == UploadMode.Create ? L("SummaryEmpty") : keep, request.Mode == UploadMode.Create ? "WarningBrush" : "TextFaintBrush");
         }
@@ -144,18 +196,21 @@ public partial class MainWindow
         {
             AddPlanRow(L("SummaryRowTags"), request.Tags.Count == 0 ? L("SummaryEmpty") : string.Join(" · ", request.Tags), "GoldLightBrush");
         }
-        else
+        else if (!dense)
         {
             AddPlanRow(L("SummaryRowTags"), keep, "TextFaintBrush");
         }
 
         // Visibility row
         bool visChanged = request.Visibility.HasValue;
-        AddPlanRow(
-            L("SummaryRowVisibility"),
-            GetVisibilityDisplayName(request.Visibility),
-            visChanged ? (request.Visibility == WorkshopVisibility.Public ? "WarningBrush" : "GoldLightBrush") : "TextFaintBrush",
-            bold: visChanged);
+        if (!dense || visChanged)
+        {
+            AddPlanRow(
+                L("SummaryRowVisibility"),
+                GetVisibilityDisplayName(request.Visibility),
+                visChanged ? (request.Visibility == WorkshopVisibility.Public ? "WarningBrush" : "GoldLightBrush") : "TextFaintBrush",
+                bold: visChanged);
+        }
 
         // Per-language rows
         var languageChanges = new List<(string Language, List<string> Fields)>();
@@ -181,15 +236,26 @@ public partial class MainWindow
 
         if (languageChanges.Count > 0)
         {
-            PlanRowsPanel.Children.Add(new Border
+            if (dense)
             {
-                Height = 1,
-                Background = (Brush)FindResource("BorderBrush"),
-                Margin = new Thickness(0, 8, 0, 6)
-            });
+                AddPlanRow(L("CopyTab"), string.Join(" · ", languageChanges.Select(item => LanguageName(item.Language))), "GoldLightBrush", bold: true);
+            }
+            else
+            {
+                PlanRowsPanel.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = (Brush)FindResource("BorderBrush"),
+                    Margin = new Thickness(0, 8, 0, 6)
+                });
 
-            foreach (var (lang, fields) in languageChanges)
-                AddPlanRow(LanguageName(lang), string.Join(" · ", fields), "GoldLightBrush", bold: true);
+                foreach (var (lang, fields) in languageChanges)
+                    AddPlanRow(LanguageName(lang), string.Join(" · ", fields), "GoldLightBrush", bold: true);
+            }
+        }
+        else if (dense && PlanRowsPanel.Children.Count == 0)
+        {
+            AddPlanRow(L("SummaryRowVisibility"), keep, "TextFaintBrush");
         }
 
         if (anyTabContentChanged)
@@ -210,29 +276,92 @@ public partial class MainWindow
     private void ResizeWorkspace()
     {
         bool compact = ActualWidth < 1020;
-        if (_compact == compact) return;
+        bool dense = !compact && ActualHeight < 760;
+
+        bool compactChanged = _compact != compact;
+        bool denseChanged = _denseInspector != dense;
+        if (!compactChanged && !denseChanged) return;
+
         _compact = compact;
+        _denseInspector = dense;
 
-        InspectorWidth.Width = new GridLength(compact ? 0 : 332);
-        Nav2.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-        InspectorHeader.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-
-        Grid.SetColumn(InspectorCard, compact ? 0 : 1);
-        Grid.SetRow(InspectorCard, compact ? 2 : 1);
-        Grid.SetRowSpan(InspectorCard, compact ? 1 : 2);
-        InspectorCard.Margin = compact ? new Thickness(0, 0, 0, 8) : new Thickness(16, 0, 0, 0);
-
-        if (compact)
+        if (compactChanged)
         {
-            if (ReviewPanel.IsVisible || ReleaseResultPanel.IsVisible)
-                Nav2.IsChecked = true;
+            InspectorWidth.Width = new GridLength(compact ? 0 : 332);
+            Nav2.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+            InspectorHeader.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+
+            if (compact)
+            {
+                if (WorkspaceGrid.Children.Contains(InspectorCard))
+                    WorkspaceGrid.Children.Remove(InspectorCard);
+                CompactInspectorScroll.Content = InspectorCard;
+
+                InspectorCard.Background = (Brush)FindResource("CardBrush");
+                InspectorCard.Padding = new Thickness(24, 20, 24, 22);
+                InspectorCard.Margin = new Thickness(0, 14, 0, 16);
+                InspectorCard.VerticalAlignment = VerticalAlignment.Top;
+                InspectorEditScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+
+                if (ReviewPanel.IsVisible || ReleaseResultPanel.IsVisible)
+                    Nav2.IsChecked = true;
+            }
+            else
+            {
+                if (ReferenceEquals(CompactInspectorScroll.Content, InspectorCard))
+                    CompactInspectorScroll.Content = null;
+                if (!WorkspaceGrid.Children.Contains(InspectorCard))
+                    WorkspaceGrid.Children.Add(InspectorCard);
+
+                Grid.SetColumn(InspectorCard, 1);
+                Grid.SetRow(InspectorCard, 1);
+                Grid.SetRowSpan(InspectorCard, 2);
+                InspectorCard.Background = (Brush)FindResource("SurfaceBrush");
+                InspectorCard.Margin = new Thickness(16, 0, 0, 14);
+                InspectorCard.VerticalAlignment = VerticalAlignment.Stretch;
+                InspectorEditScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+
+                if (Nav2.IsChecked == true)
+                    (_lastEditorTab == 0 ? Nav0 : Nav1).IsChecked = true;
+            }
         }
-        else if (Nav2.IsChecked == true)
+
+        // In wide mode with shorter window height, compress vertical spacing and hide the visibility hint
+        // so the sidebar stays scrollbar-free down to MinHeight (640px).
+        if (!compact)
         {
-            (_lastEditorTab == 0 ? Nav0 : Nav1).IsChecked = true;
+            InspectorCard.Padding = dense ? new Thickness(14, 10, 14, 10) : new Thickness(16, 14, 14, 14);
+            InspectorHeader.Padding = dense ? new Thickness(2, 0, 2, 7) : new Thickness(2, 0, 2, 10);
+            InspectorHeader.Margin = dense ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 0, 12);
         }
+
+        ScopeBorder.Padding = dense ? new Thickness(10, 7, 10, 7) : new Thickness(12, 10, 12, 10);
+        ScopeBorder.Margin = dense ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 0, 14);
+        PageOnly.Margin = dense ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 0, 10);
+        PlanRowsPanel.Margin = dense ? new Thickness(2, 0, 2, 6) : new Thickness(2, 0, 2, 10);
+        CompareButton.MinHeight = dense ? 30 : 34;
+        CompareButton.Margin = dense ? new Thickness(0, 0, 0, 8) : new Thickness(0, 2, 0, 14);
+        InspectorDivider.Margin = dense ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 0, 12);
+        VisibilityHintText.Visibility = dense ? Visibility.Collapsed : Visibility.Visible;
+
+        if (denseChanged)
+            QueuePlan();
 
         UpdateCompactPanelVisibility();
+    }
+
+    private void InspectorEditScroll_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (_compact != true || e.Handled)
+            return;
+
+        e.Handled = true;
+        var forwarded = new System.Windows.Input.MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+            Source = sender
+        };
+        CompactInspectorScroll.RaiseEvent(forwarded);
     }
 
     private void UpdateCompactPanelVisibility()
@@ -240,11 +369,13 @@ public partial class MainWindow
         if (_compact == true)
         {
             bool showInspector = Nav2.IsChecked == true;
+            CompactInspectorScroll.Visibility = showInspector ? Visibility.Visible : Visibility.Collapsed;
             InspectorCard.Visibility = showInspector ? Visibility.Visible : Visibility.Collapsed;
             FormScrollViewer.Visibility = showInspector ? Visibility.Collapsed : Visibility.Visible;
         }
         else
         {
+            CompactInspectorScroll.Visibility = Visibility.Collapsed;
             InspectorCard.Visibility = Visibility.Visible;
             FormScrollViewer.Visibility = Visibility.Visible;
         }
@@ -263,6 +394,7 @@ public partial class MainWindow
 
         if (Nav2.IsChecked == true)
         {
+            CompactInspectorScroll.ScrollToTop();
             InspectorEditScroll.ScrollToTop();
             if (SystemParameters.ClientAreaAnimation)
                 InspectorCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0.78, 1, TimeSpan.FromMilliseconds(140)));

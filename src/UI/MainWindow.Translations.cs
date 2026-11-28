@@ -16,6 +16,29 @@ public partial class MainWindow
     private readonly Dictionary<string, (string Title, string Body, string Note)> _drafts = new();
     private readonly Dictionary<(ulong Id, string Language), (string Title, string Body)> _baselines = new();
 
+    private static string DefaultContentLanguage() => LocalizationService.CurrentLanguage switch
+    {
+        "zh-CN" => "schinese",
+        "ja-JP" => "japanese",
+        "ko-KR" => "koreana",
+        _ => "english"
+    };
+
+    private void SelectContentLanguage(string? language)
+    {
+        string target = !string.IsNullOrWhiteSpace(language) && ContentLanguages.Contains(language)
+            ? language!
+            : DefaultContentLanguage();
+
+        _contentLanguage = target;
+        RadioButton? tab = ContentTabs.Children.OfType<RadioButton>().FirstOrDefault(b => Equals(b.Tag, target));
+        if (tab is not null)
+            tab.IsChecked = true;
+
+        DisplayDraft();
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => AnimateLanguage(animate: false)));
+    }
+
     private void SaveCurrentDraft() => _drafts[_contentLanguage] = (TitleTextBox.Text.Trim(), DescriptionTextBox.Text, ChangeLogTextBox.Text);
 
     private (string Title, string Body)? Baseline(ulong id, string language) =>

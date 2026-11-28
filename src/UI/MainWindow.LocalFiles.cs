@@ -12,112 +12,118 @@ namespace SteamworkUploader;
 
 public partial class MainWindow
 {
-    private async Task LoadFolderAsync(string folderPath)
+    private async Task LoadFolderAsync(string folderPath, bool fromHistory = false)
     {
         try
         {
             ModMetadata metadata = await Task.Run(() => _metadataReader.Read(folderPath));
             ResetUploadProgress();
 
-            bool switchingFolder = !string.Equals(_selectedFolder, metadata.FolderPath, StringComparison.OrdinalIgnoreCase);
-            if (switchingFolder)
+            // If the user is in a fresh Update session (entered a Workshop ID, no folder attached yet)
+            // and manually picks/drops a folder, attach it without wiping their Update session.
+            if (!fromHistory
+                && _mode == UploadMode.Update
+                && string.IsNullOrWhiteSpace(_selectedFolder)
+                && WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong pendingUpdateId))
             {
-                if (!string.IsNullOrWhiteSpace(_selectedFolder))
-                {
-                    SaveCurrentDraft();
-                    WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong prevId);
-                    RecordRecentProject(_selectedFolder, prevId, _onlineSnapshot?.Title ?? TitleTextBox.Text, memorizeDrafts: true);
-                }
-                ResetTranslationContext();
-            }
-
-            _selectedFolder = metadata.FolderPath;
-            _selectedFolderFileCount = metadata.FileCount;
-            _selectedFolderBytes = metadata.TotalBytes;
-            _selectedFolderInfoStatus = metadata.InfoStatus;
-
-            SetFolderPathText(metadata.FolderPath);
-            RefreshFolderInfoBanner();
-            RefreshRecentList();
-
-            RecentProject? remembered = FindRecentProject(metadata.FolderPath);
-            bool isUploadedMod = remembered is not null && remembered.WorkshopId != 0;
-
-            if (isUploadedMod)
-            {
-                // For an already-uploaded mod, restore memorized copy first, then sync all 5 languages from Steam Workshop.
-                _onlineSnapshot = null;
-                SetMode(UploadMode.Update, writeLog: false);
-                _suppressUiEvents = true;
-                WorkshopIdTextBox.Text = WorkshopItemIdParser.BuildUrl(remembered!.WorkshopId);
-                RestoreMemorizedProject(remembered);
-                _suppressUiEvents = false;
-                RefreshCounters();
-
-                if (switchingFolder)
-                {
-                    ClearLocalPreview(writeLog: false);
-                    PageOnly.IsChecked = false;
-                }
-
-                if (!string.IsNullOrWhiteSpace(remembered.PreviewImageUrl))
-                    _ = LoadOnlinePreviewAsync(remembered.PreviewImageUrl);
-
+                ApplySelectedFolder(metadata);
+                PageOnly.IsChecked = false;
                 EnterWorkspace();
-                Nav1.IsChecked = true;
                 RefreshModeControls();
                 QueuePlan();
-                AddLog(LocalizationService.Format("FolderLinkedWorkshop", remembered.WorkshopId));
-
-                await FetchWorkshopItemAsync(remembered.WorkshopId, autoTriggered: true);
+                SaveCurrentDraft();
+                RecordRecentProject(_selectedFolder, pendingUpdateId, _onlineSnapshot?.Title ?? TitleTextBox.Text);
+                SetStatus("MetadataLoaded", StatusTone.Success);
+                AddLog(LocalizationService.Format("FolderLinkedWorkshop", pendingUpdateId));
                 return;
             }
 
-            // New mod (not yet uploaded): read StageModInfo.xml & cover once and memorize, or restore memorized state.
-            if (switchingFolder)
+            bool switchingFolder = !string.Equals(_selectedFolder, metadata.FolderPath, StringComparison.OrdinalIgnoreCase);
+            if (switchingFolder || !fromHistory)
             {
-                _onlineSnapshot = null;
-                _suppressUiEvents = true;
-                WorkshopIdTextBox.Clear();
-                _suppressUiEvents = false;
-                SetMode(UploadMode.Create, writeLog: false);
+                if (switchingFolder)
+                    SaveActiveProjectIfNeeded();
+                ResetWorkspace(UploadMode.Create);
             }
 
-            bool hasMemorizedNewMod = remembered is { MetadataMemorized: true };
+            ApplySelectedFolder(metadata);
+            RefreshRecentList();
 
-            if (hasMemorizedNewMod)
+            if (fromHistory)
             {
-                _suppressUiEvents = true;
-                RestoreMemorizedProject(remembered!);
-                _suppressUiEvents = false;
-                RefreshCounters();
+                RecentProject? remembered = FindRecentProject(metadata.FolderPath);
+                if (remembered is not null)
+                {
+                    if (remembered.WorkshopId != 0)
+                    {
+                        // Uploaded mod from history: restore memorized copy & last language tab, then sync live 5-language data from Workshop.
+                        _onlineSnapshot = null;
+                        SetMode(UploadMode.Update);
+                        _suppressUiEvents = true;
+                        WorkshopIdTextBox.Text = WorkshopItemIdParser.BuildUrl(remembered.WorkshopId);
+                        RestoreMemorizedProject(remembered);
+                        _suppressUiEvents = false;
+                        RefreshCounters();
 
-                if (!string.IsNullOrWhiteSpace(remembered!.PreviewPath) && File.Exists(remembered.PreviewPath))
-                    SetPreviewPath(remembered.PreviewPath, writeLog: false);
-                else
-                    ClearLocalPreview(writeLog: false);
+                        ClearLocalPreview(writeLog: false);
+                        if (!string.IsNullOrWhiteSpace(remembered.PreviewImageUrl))
+                            _ = LoadOnlinePreviewAsync(remembered.PreviewImageUrl);
+
+                        EnterWorkspace();
+                        Nav1.IsChecked = true;
+                        RefreshModeControls();
+                        QueuePlan();
+                        AddLog(LocalizationService.Format("FolderLinkedWorkshop", remembered.WorkshopId));
+
+                        await FetchWorkshopItemAsync(remembered.WorkshopId, autoTriggered: true);
+                        return;
+                    }
+
+                    if (remembered.MetadataMemorized)
+                    {
+                        // Unpublished mod from history: restore memorized copy, cover, options & last language tab.
+                        SetMode(UploadMode.Create);
+                        _suppressUiEvents = true;
+                        RestoreMemorizedProject(remembered);
+                        _suppressUiEvents = false;
+                        RefreshCounters();
+
+                        if (!string.IsNullOrWhiteSpace(remembered.PreviewPath) && File.Exists(remembered.PreviewPath))
+                            SetPreviewPath(remembered.PreviewPath, writeLog: false);
+                        else
+                            ClearLocalPreview(writeLog: false);
+
+                        EnterWorkspace();
+                        Nav1.IsChecked = true;
+                        RefreshModeControls();
+                        QueuePlan();
+                        RecordRecentProject(metadata.FolderPath, 0, TitleTextBox.Text);
+                        SetStatus("MetadataLoaded", StatusTone.Success);
+                        return;
+                    }
+                }
             }
+
+            // Fresh import (not from history, or history entry not yet memorized): read StageModInfo.xml & cover cleanly.
+            SetMode(UploadMode.Create);
+            _suppressUiEvents = true;
+            TitleTextBox.Text = metadata.Title;
+            SetTags(metadata.Tags);
+            DescriptionTextBox.Text = metadata.Description;
+            SaveCurrentDraft();
+            _suppressUiEvents = false;
+            RefreshCounters();
+
+            if (metadata.PreviewPath is { Length: > 0 } localPreview && !string.IsNullOrWhiteSpace(localPreview))
+                SetPreviewPath(localPreview, writeLog: false);
             else
-            {
-                _suppressUiEvents = true;
-                TitleTextBox.Text = metadata.Title;
-                SetTags(metadata.Tags);
-                DescriptionTextBox.Text = metadata.Description;
-                SaveCurrentDraft();
-                _suppressUiEvents = false;
-                RefreshCounters();
-
-                if (metadata.PreviewPath is { Length: > 0 } localPreview && !string.IsNullOrWhiteSpace(localPreview))
-                    SetPreviewPath(localPreview, writeLog: false);
-                else
-                    ClearLocalPreview(writeLog: false);
-            }
+                ClearLocalPreview(writeLog: false);
 
             EnterWorkspace();
-            if (switchingFolder) PageOnly.IsChecked = false;
+            PageOnly.IsChecked = false;
             Nav1.IsChecked = true;
             QueuePlan();
-            RecordRecentProject(metadata.FolderPath, 0, TitleTextBox.Text, memorizeDrafts: true);
+            RecordRecentProject(metadata.FolderPath, 0, TitleTextBox.Text);
 
             StatusTone tone = metadata.InfoStatus == ModInfoStatus.Found ? StatusTone.Success : StatusTone.Warning;
             string statusKey = metadata.InfoStatus switch
@@ -137,14 +143,31 @@ public partial class MainWindow
         }
     }
 
+    private void ApplySelectedFolder(ModMetadata metadata)
+    {
+        _selectedFolder = metadata.FolderPath;
+        _selectedFolderFileCount = metadata.FileCount;
+        _selectedFolderBytes = metadata.TotalBytes;
+        _selectedFolderInfoStatus = metadata.InfoStatus;
+        SetFolderPathText(metadata.FolderPath);
+        RefreshFolderInfoBanner();
+    }
+
     private void RestoreMemorizedProject(RecentProject project)
     {
         _drafts.Clear();
         foreach (LocalizedCopy copy in project.Copies)
-            _drafts[copy.Language] = (copy.Title, copy.Description, string.Empty);
+            _drafts[copy.Language] = (copy.Title, copy.Description, copy.ChangeLog);
 
         SetTags(project.Tags);
-        DisplayDraft();
+        PageOnly.IsChecked = project.PageOnly;
+        IncludeDescription.IsChecked = project.IncludeDescription;
+        _visibility = project.WorkshopId == 0
+            ? project.Visibility ?? WorkshopVisibility.Private
+            : project.Visibility;
+        SyncVisibilityRadios();
+        RefreshVisibilityControls();
+        SelectContentLanguage(project.LastContentLanguage);
     }
 
     private static bool TagsEqual(IReadOnlyList<string> first, IReadOnlyList<string> second)
