@@ -4,6 +4,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Xml;
+using Microsoft.Win32.SafeHandles;
 using SteamworkUploader.Models;
 
 namespace SteamworkUploader.Services;
@@ -25,12 +26,41 @@ public sealed class CliOutcome
 public static class CliRunner
 {
     private const uint AttachParentProcess = 0xFFFFFFFF;
+    private const int StdOutputHandle = -11;
+    private const int StdErrorHandle = -12;
+    private const uint DuplicateSameAccess = 0x00000002;
     private const uint LibraryOfRuinaAppId = 1256670u;
     private static readonly string[] ContentLanguages = ["schinese", "tchinese", "english", "japanese", "koreana"];
     private static string? _outFilePath;
+    private static TextWriter? _cleanOut;
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AttachConsole(uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetStdHandle(int nStdHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(
+        IntPtr hSourceProcessHandle,
+        IntPtr hSourceHandle,
+        IntPtr hTargetProcessHandle,
+        out IntPtr lpTargetHandle,
+        uint dwDesiredAccess,
+        bool bInheritHandle,
+        uint dwOptions);
+
+    [DllImport("ucrtbase.dll", EntryPoint = "_dup2", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int UcrtDup2(int fd1, int fd2);
+
+    [DllImport("msvcrt.dll", EntryPoint = "_dup2", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int MsvcrtDup2(int fd1, int fd2);
 
     public static async Task<CliOutcome> RunAsync(string[] args)
     {
@@ -46,7 +76,7 @@ public static class CliRunner
         {
             return command switch
             {
-                "help" or "-h" or "--help" or "guide" => HandleHelp(rest),
+                "help" or "-h" or "--help" or "-?" or "/?" or "guide" => HandleHelp(rest),
                 "schema" => HandleSchema(),
                 "list" => HandleList(),
                 "inspect" => HandleInspect(rest),
@@ -62,6 +92,10 @@ public static class CliRunner
         {
             return Fail(ex.Message);
         }
+        finally
+        {
+            try { _cleanOut?.Flush(); } catch { }
+        }
     }
 
     private static void EnsureConsole()
@@ -72,14 +106,30 @@ public static class CliRunner
         UTF8Encoding utf8 = new(false);
         try
         {
-            if (Console.IsOutputRedirected)
+            // Duplicate the real stdout handle for clean CLI output, then route native/CRT stdout to stderr
+            // so native steam_api64.dll breakpad/minidump logs never pollute JSON stdout.
+            IntPtr origOut = GetStdHandle(StdOutputHandle);
+            IntPtr origErr = GetStdHandle(StdErrorHandle);
+            IntPtr invalid = new(-1);
+
+            if (origOut != IntPtr.Zero && origOut != invalid &&
+                DuplicateHandle(GetCurrentProcess(), origOut, GetCurrentProcess(), out IntPtr dupOut, 0, false, DuplicateSameAccess))
             {
-                Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true });
+                SafeFileHandle safeOut = new(dupOut, ownsHandle: true);
+                _cleanOut = new StreamWriter(new FileStream(safeOut, FileAccess.Write), utf8) { AutoFlush = true };
+
+                if (origErr != IntPtr.Zero && origErr != invalid)
+                {
+                    SetStdHandle(StdOutputHandle, origErr);
+                    try { UcrtDup2(2, 1); } catch { }
+                    try { MsvcrtDup2(2, 1); } catch { }
+                }
             }
-            else
-            {
-                Console.OutputEncoding = utf8;
-            }
+
+            if (Console.IsErrorRedirected)
+                Console.SetError(new StreamWriter(Console.OpenStandardError(), utf8) { AutoFlush = true });
+            Console.SetOut(Console.Error);
+
             if (Console.IsInputRedirected)
                 Console.SetIn(new StreamReader(Console.OpenStandardInput(), utf8));
             else
@@ -91,12 +141,14 @@ public static class CliRunner
         }
     }
 
+    private static void WriteStdout(string text) => (_cleanOut ?? Console.Out).WriteLine(text);
+
     private static CliOutcome HandleHelp(string[] args)
     {
         if (HasFlag(args, "--json"))
             return HandleSchema();
 
-        Console.WriteLine(BuildGuideMarkdown());
+        WriteStdout(BuildGuideMarkdown());
         return new CliOutcome(0);
     }
 
@@ -796,7 +848,7 @@ public static class CliRunner
                 Directory.CreateDirectory(dir);
             File.WriteAllText(fullOut, json, new UTF8Encoding(false));
         }
-        Console.WriteLine(json);
+        WriteStdout(json);
     }
 
     private static T? ReadJson<T>(string json) where T : class
