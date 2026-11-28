@@ -106,6 +106,7 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
         StateChanged += MainWindow_StateChanged;
+        Deactivated += (_, _) => HideDropOverlay();
         _steamSession.DiagnosticReceived += SteamSession_DiagnosticReceived;
     }
 

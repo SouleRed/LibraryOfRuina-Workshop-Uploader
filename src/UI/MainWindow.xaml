@@ -1250,28 +1250,65 @@
                 </Border>
             </Grid>
 
-            <!-- ======================================================== Drop pill overlay -->
-            <Border x:Name="DropOverlay"
-                    Panel.ZIndex="50"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Top"
-                    Margin="0,66,0,0"
-                    Padding="22,12"
-                    CornerRadius="10"
-                    Background="#F51E1D1A"
-                    BorderThickness="1.2"
-                    BorderBrush="{StaticResource GoldBrush}"
-                    IsHitTestVisible="False"
-                    Visibility="Collapsed">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.65" />
-                </Border.Effect>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="DropOverlayIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{StaticResource GoldBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                    <TextBlock x:Name="DropOverlayText" FontSize="13.5" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
-                    <TextBlock x:Name="DropOverlaySubText" Margin="10,0,0,0" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" VerticalAlignment="Center" />
-                </StackPanel>
-            </Border>
+            <!-- ======================================================== Full-window Drop Overlay -->
+            <Grid x:Name="DropOverlay"
+                  Panel.ZIndex="50"
+                  Background="#B810100F"
+                  IsHitTestVisible="False"
+                  Visibility="Collapsed">
+                <Rectangle Margin="18"
+                           RadiusX="12"
+                           RadiusY="12"
+                           Stroke="{StaticResource GoldBrush}"
+                           StrokeThickness="1.5"
+                           StrokeDashArray="6,4"
+                           Opacity="0.72" />
+                <Border HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Padding="38,26"
+                        CornerRadius="12"
+                        Background="#FA1C1B18"
+                        BorderThickness="1.5"
+                        BorderBrush="{StaticResource GoldBrush}">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="32" ShadowDepth="6" Direction="270" Opacity="0.75" />
+                    </Border.Effect>
+                    <StackPanel HorizontalAlignment="Center">
+                        <Grid Width="54" Height="54" HorizontalAlignment="Center">
+                            <Border Width="38" Height="38" Background="{StaticResource GoldDimBrush}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1.2" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <RotateTransform Angle="45" />
+                                </Border.RenderTransform>
+                            </Border>
+                            <TextBlock x:Name="DropOverlayIcon"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="20"
+                                       Foreground="{StaticResource GoldLightBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock x:Name="DropOverlayText"
+                                   Margin="0,14,0,0"
+                                   FontSize="16.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource GoldLightBrush}"
+                                   HorizontalAlignment="Center" />
+                        <Border Margin="0,10,0,0"
+                                Padding="12,5"
+                                CornerRadius="6"
+                                Background="{StaticResource InputBrush}"
+                                BorderBrush="{StaticResource BorderStrongBrush}"
+                                BorderThickness="1"
+                                HorizontalAlignment="Center">
+                            <TextBlock x:Name="DropOverlaySubText"
+                                       FontSize="13"
+                                       Foreground="{StaticResource TextBrush}"
+                                       MaxWidth="420"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
 
             <!-- ======================================================== Modal Dialog overlay -->
             <Grid x:Name="DialogOverlay" Panel.ZIndex="100" Background="#CC090908" Visibility="Collapsed">

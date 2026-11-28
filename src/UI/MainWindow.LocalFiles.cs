@@ -1,8 +1,10 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using SteamworkUploader.Models;
 using SteamworkUploader.Services;
@@ -12,6 +14,9 @@ namespace SteamworkUploader;
 
 public partial class MainWindow
 {
+    private DispatcherTimer? _dragWatchTimer;
+    private DateTime _lastDragOverUtc;
+
     private async Task LoadFolderAsync(string folderPath, bool fromHistory = false, bool syncOnline = true)
     {
         try
@@ -19,22 +24,25 @@ public partial class MainWindow
             ModMetadata metadata = await Task.Run(() => _metadataReader.Read(folderPath));
             ResetUploadProgress();
 
-            // If the user is in a fresh Update session (entered a Workshop ID, no folder attached yet)
-            // and manually picks/drops a folder, attach it without wiping their Update session.
-            if (!fromHistory
-                && _mode == UploadMode.Update
-                && string.IsNullOrWhiteSpace(_selectedFolder)
-                && WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong pendingUpdateId))
+            // When already inside the workspace in Update mode and the user manually picks/drops/pastes a folder,
+            // fill the local folder path for the current Update session without switching to Create mode or wiping drafts.
+            if (!fromHistory && !Welcome.IsVisible && _mode == UploadMode.Update)
             {
                 ApplySelectedFolder(metadata);
                 PageOnly.IsChecked = false;
-                EnterWorkspace();
                 RefreshModeControls();
                 QueuePlan();
-                SaveCurrentDraft();
-                RecordRecentProject(_selectedFolder, pendingUpdateId, _onlineSnapshot?.Title ?? TitleTextBox.Text);
+                if (WorkshopItemIdParser.TryParse(WorkshopIdTextBox.Text, out ulong updateId))
+                {
+                    SaveCurrentDraft();
+                    RecordRecentProject(_selectedFolder, updateId, _onlineSnapshot?.Title ?? TitleTextBox.Text);
+                    AddLog(LocalizationService.Format("FolderLinkedWorkshop", updateId));
+                }
+                else
+                {
+                    AddLog(LocalizationService.Get("MetadataLoaded"));
+                }
                 SetStatus("MetadataLoaded", StatusTone.Success);
-                AddLog(LocalizationService.Format("FolderLinkedWorkshop", pendingUpdateId));
                 return;
             }
 
@@ -331,14 +339,27 @@ public partial class MainWindow
         if (IsBusy)
             return;
 
-        using Forms.FolderBrowserDialog dialog = new()
+        string? initialDir = Directory.Exists(_selectedFolder) ? _selectedFolder : null;
+        string? selected = null;
+        try
         {
-            Description = LocalizationService.Get("FolderLabel"),
-            SelectedPath = Directory.Exists(_selectedFolder) ? _selectedFolder : string.Empty,
-            ShowNewFolderButton = false
-        };
-        if (dialog.ShowDialog() == Forms.DialogResult.OK)
-            await LoadFolderAsync(dialog.SelectedPath);
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            selected = NativeFolderPicker.Show(hwnd, LocalizationService.Get("FolderLabel"), initialDir);
+        }
+        catch
+        {
+            using Forms.FolderBrowserDialog fallback = new()
+            {
+                Description = LocalizationService.Get("FolderLabel"),
+                SelectedPath = initialDir ?? string.Empty,
+                ShowNewFolderButton = false
+            };
+            if (fallback.ShowDialog() == Forms.DialogResult.OK)
+                selected = fallback.SelectedPath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(selected))
+            await LoadFolderAsync(selected!);
     }
 
     private async void FolderPathTextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
@@ -461,17 +482,45 @@ public partial class MainWindow
 
     // ================================================================ Whole-window drag & drop
 
+    private void ShowDropOverlay()
+    {
+        _lastDragOverUtc = DateTime.UtcNow;
+        DropOverlay.Visibility = Visibility.Visible;
+
+        if (_dragWatchTimer is null)
+        {
+            _dragWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _dragWatchTimer.Tick += (_, _) =>
+            {
+                if ((DateTime.UtcNow - _lastDragOverUtc).TotalMilliseconds > 180)
+                    HideDropOverlay();
+            };
+        }
+
+        if (!_dragWatchTimer.IsEnabled)
+            _dragWatchTimer.Start();
+    }
+
+    private void HideDropOverlay()
+    {
+        _dragWatchTimer?.Stop();
+        DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
     private void Window_PreviewDragOver(object sender, DragEventArgs e)
     {
         if (IsBusy || IsDialogOpen || e.Data.GetData(DataFormats.FileDrop) is not string[] paths)
+        {
+            HideDropOverlay();
             return;
+        }
 
         string? folder = paths.FirstOrDefault(Directory.Exists);
         string? preview = folder is null ? paths.FirstOrDefault(path => File.Exists(path) && IsPreviewFile(path)) : null;
 
         if (folder is null && preview is null)
         {
-            DropOverlay.Visibility = Visibility.Collapsed;
+            HideDropOverlay();
             return;
         }
 
@@ -491,19 +540,19 @@ public partial class MainWindow
             DropOverlaySubText.Text = Path.GetFileName(preview!);
         }
 
-        DropOverlay.Visibility = Visibility.Visible;
+        ShowDropOverlay();
     }
 
     private void Window_PreviewDragLeave(object sender, DragEventArgs e)
     {
         Point point = e.GetPosition(this);
         if (point.X <= 4 || point.Y <= 4 || point.X >= ActualWidth - 4 || point.Y >= ActualHeight - 4)
-            DropOverlay.Visibility = Visibility.Collapsed;
+            HideDropOverlay();
     }
 
     private async void Window_PreviewDrop(object sender, DragEventArgs e)
     {
-        DropOverlay.Visibility = Visibility.Collapsed;
+        HideDropOverlay();
         if (IsBusy || IsDialogOpen || e.Data.GetData(DataFormats.FileDrop) is not string[] paths)
             return;
 
