@@ -638,8 +638,24 @@ public static class CliRunner
             }
 
             baselines.TryGetValue(lang, out WorkshopItemMetadata? b);
-            string? title = draftTitle.Length > 0 && !string.Equals(draftTitle, b?.Title.Trim(), StringComparison.Ordinal) ? draftTitle : null;
-            string? body = includeDescription && !string.Equals(draftBody, b?.Description ?? string.Empty, StringComparison.Ordinal) ? draftBody : null;
+            bool titleChanged = draftTitle.Length > 0 && (b is null || !string.Equals(draftTitle, b.Title.Trim(), StringComparison.Ordinal));
+            bool bodyChanged = includeDescription && ((b is not null && !string.Equals(draftBody, b.Description, StringComparison.Ordinal))
+                || (b is null && draftBody.Length > 0));
+
+            if (!titleChanged && !bodyChanged)
+                return (null, null);
+
+            // Steam's localized UGC update clears the omitted field when only Title or only Description is submitted.
+            string? title = titleChanged
+                ? draftTitle
+                : b is not null && !string.IsNullOrWhiteSpace(b.Title)
+                    ? b.Title.Trim()
+                    : draftTitle.Length > 0 ? draftTitle : null;
+            string? body = bodyChanged
+                ? draftBody
+                : b is not null
+                    ? b.Description
+                    : draftBody.Length > 0 ? draftBody : null;
             return (title, body);
         }
 

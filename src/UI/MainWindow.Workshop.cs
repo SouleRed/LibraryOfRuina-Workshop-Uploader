@@ -173,15 +173,32 @@ public partial class MainWindow
         }
         else
         {
-            requestTitle = string.IsNullOrWhiteSpace(trimmedTitle)
-                || (baseline.HasValue && string.Equals(trimmedTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal))
-                    ? null
-                    : trimmedTitle;
+            bool titleChanged = !string.IsNullOrWhiteSpace(trimmedTitle)
+                && (!baseline.HasValue || !string.Equals(trimmedTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal));
+            bool includeBody = IncludeDescription.IsChecked == true;
+            bool bodyChanged = includeBody
+                && ((baseline.HasValue && !string.Equals(description, baseline.Value.Body, StringComparison.Ordinal))
+                    || (!baseline.HasValue && !string.IsNullOrEmpty(description)));
 
-            requestDescription = (baseline.HasValue && string.Equals(description, baseline.Value.Body, StringComparison.Ordinal))
-                || (!baseline.HasValue && string.IsNullOrEmpty(description))
-                    ? null
-                    : description;
+            if (titleChanged || bodyChanged)
+            {
+                // Steam's localized UGC update wipes the omitted half when only Title or only Description is sent.
+                // Always pair both fields from the draft / online baseline whenever either text field changes.
+                string? fallbackTitle = baseline.HasValue && !string.IsNullOrWhiteSpace(baseline.Value.Title)
+                    ? baseline.Value.Title.Trim()
+                    : !string.IsNullOrWhiteSpace(trimmedTitle) ? trimmedTitle : null;
+                string? fallbackBody = baseline.HasValue
+                    ? baseline.Value.Body
+                    : !string.IsNullOrEmpty(description) ? description : null;
+
+                requestTitle = titleChanged ? trimmedTitle : fallbackTitle;
+                requestDescription = bodyChanged ? description : fallbackBody;
+            }
+            else
+            {
+                requestTitle = null;
+                requestDescription = null;
+            }
 
             requestTags = (_onlineSnapshot is not null && TagsEqual(tags, _onlineSnapshot.Tags))
                 || (_onlineSnapshot is null && tags.Length == 0)
@@ -199,7 +216,7 @@ public partial class MainWindow
             requestPreview,
             requestTitle,
             requestTags,
-            _mode == UploadMode.Create || IncludeDescription.IsChecked == true ? requestDescription : null,
+            requestDescription,
             BuildReleaseNote(),
             requestVisibility)
         { Language = primaryLanguage };

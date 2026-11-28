@@ -118,12 +118,29 @@ public partial class MainWindow
         {
             if (language == primary.Language || !_drafts.TryGetValue(language, out var draft)) continue;
             var baseline = Baseline(primary.WorkshopItemId, language);
-            string? title = draft.Title;
-            string? body = draft.Body;
-            if (title.Length == 0 || string.Equals(title, baseline?.Title.Trim(), StringComparison.Ordinal)) title = null;
-            if (!includeBody || string.Equals(body, baseline?.Body ?? string.Empty, StringComparison.Ordinal)) body = null;
-            if (title != null || body != null)
-                yield return new UploadRequest(UploadMode.Update, primary.WorkshopItemId, "", null, title, null, body, "", null) { Language = language };
+            string draftTitle = draft.Title.Trim();
+            string draftBody = draft.Body;
+
+            bool titleChanged = draftTitle.Length > 0 && (!baseline.HasValue || !string.Equals(draftTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal));
+            bool bodyChanged = includeBody && ((baseline.HasValue && !string.Equals(draftBody, baseline.Value.Body, StringComparison.Ordinal))
+                || (!baseline.HasValue && draftBody.Length > 0));
+
+            if (!titleChanged && !bodyChanged)
+                continue;
+
+            // Steam's localized UGC update clears the omitted field when only Title or only Description is submitted.
+            string? title = titleChanged
+                ? draftTitle
+                : baseline.HasValue && !string.IsNullOrWhiteSpace(baseline.Value.Title)
+                    ? baseline.Value.Title.Trim()
+                    : draftTitle.Length > 0 ? draftTitle : null;
+            string? body = bodyChanged
+                ? draftBody
+                : baseline.HasValue
+                    ? baseline.Value.Body
+                    : draftBody.Length > 0 ? draftBody : null;
+
+            yield return new UploadRequest(UploadMode.Update, primary.WorkshopItemId, "", null, title, null, body, "", null) { Language = language };
         }
     }
 
