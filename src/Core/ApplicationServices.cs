@@ -80,18 +80,47 @@ public sealed class SettingsService
 {
     private readonly string _settingsPath = AppDataPaths.SettingsPath;
 
+    // Set when the last Load() found an unreadable settings file and moved it aside before starting empty.
+    public string? RecoveredBackupPath { get; private set; }
+
+    // True when an unreadable settings file could not be backed up; saving would destroy it, so Save() refuses.
+    private bool _blockSaveUnreadable;
+
     public AppSettings Load()
     {
+        RecoveredBackupPath = null;
+        _blockSaveUnreadable = false;
+        if (!File.Exists(_settingsPath))
+            return new AppSettings();
+
         try
         {
-            if (!File.Exists(_settingsPath))
-                return new AppSettings();
             using FileStream stream = File.OpenRead(_settingsPath);
             return Normalize(CreateSerializer().ReadObject(stream) as AppSettings);
         }
         catch
         {
+            // Never let a later Save() silently overwrite history that merely failed to parse:
+            // preserve the original bytes next to it, then continue with empty settings.
+            RecoveredBackupPath = BackUpUnreadableSettings();
+            _blockSaveUnreadable = RecoveredBackupPath is null;
             return new AppSettings();
+        }
+    }
+
+    private string? BackUpUnreadableSettings()
+    {
+        try
+        {
+            string backupPath = $"{_settingsPath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+            for (int suffix = 1; File.Exists(backupPath); suffix++)
+                backupPath = $"{_settingsPath}.{DateTime.Now:yyyyMMdd-HHmmss}-{suffix}.bak";
+            File.Copy(_settingsPath, backupPath);
+            return backupPath;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -117,12 +146,22 @@ public sealed class SettingsService
                 copy.Description ??= string.Empty;
                 copy.ChangeLog ??= string.Empty;
             }
+
+            // Migrate settings written before the change note became release-wide.
+            project.ReleaseNote ??= string.Empty;
+            if (string.IsNullOrWhiteSpace(project.ReleaseNote))
+                project.ReleaseNote = WorkshopLanguages.MergeNotes(project.Copies.Select(copy => (copy.Language, copy.ChangeLog)));
+            foreach (LocalizedCopy copy in project.Copies)
+                copy.ChangeLog = string.Empty;
         }
         return settings;
     }
 
     public void Save(AppSettings settings)
     {
+        if (_blockSaveUnreadable && File.Exists(_settingsPath))
+            throw new InvalidOperationException($"Settings were not saved: '{_settingsPath}' could not be read or backed up, so it was left untouched.");
+
         string? directory = Path.GetDirectoryName(_settingsPath);
         if (directory is null)
             return;

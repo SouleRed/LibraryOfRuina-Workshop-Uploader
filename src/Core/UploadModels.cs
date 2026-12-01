@@ -136,11 +136,87 @@ public sealed class WorkshopItemMetadata
     public string? PreviewImageUrl { get; }
 }
 
+public static class WorkshopLanguages
+{
+    public static readonly string[] All = ["schinese", "tchinese", "english", "japanese", "koreana"];
+
+    public static string DisplayName(string code) => code switch
+    {
+        "schinese" => "简体中文",
+        "tchinese" => "繁體中文",
+        "english" => "English",
+        "japanese" => "日本語",
+        "koreana" => "한국어",
+        _ => code
+    };
+
+    public static string NormalizeLineEndings(string? value) =>
+        string.IsNullOrEmpty(value) ? string.Empty : value!.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    public static bool SameText(string? left, string? right) =>
+        string.Equals(NormalizeLineEndings(left), NormalizeLineEndings(right), StringComparison.Ordinal);
+
+    public static bool TagsEqual(IReadOnlyList<string> left, IReadOnlyList<string> right) =>
+        new HashSet<string>(left, StringComparer.OrdinalIgnoreCase).SetEquals(right);
+
+    // Compares a localized draft against its online baseline for Update mode.
+    // Because Steam's localized UGC update clears the omitted field when only Title or only Description is sent,
+    // SubmitTitle and SubmitBody always pair both fields whenever either changes.
+    public static (bool TitleChanged, bool BodyChanged, string? SubmitTitle, string? SubmitBody) DiffLocalizedUpdate(
+        string? draftTitle,
+        string? draftBody,
+        (string Title, string Body)? baseline,
+        bool includeBody)
+    {
+        string trimmedTitle = (draftTitle ?? string.Empty).Trim();
+        string body = draftBody ?? string.Empty;
+
+        bool titleChanged = trimmedTitle.Length > 0
+            && (!baseline.HasValue || !string.Equals(trimmedTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal));
+        bool bodyChanged = includeBody && (baseline.HasValue
+            ? !SameText(body, baseline.Value.Body)
+            : body.Length > 0);
+
+        if (!titleChanged && !bodyChanged)
+            return (false, false, null, null);
+
+        string? submitTitle = titleChanged
+            ? trimmedTitle
+            : baseline.HasValue && !string.IsNullOrWhiteSpace(baseline.Value.Title)
+                ? baseline.Value.Title.Trim()
+                : trimmedTitle.Length > 0 ? trimmedTitle : null;
+        string? submitBody = bodyChanged
+            ? body
+            : baseline.HasValue
+                ? baseline.Value.Body
+                : body.Length > 0 ? body : null;
+        return (titleChanged, bodyChanged, submitTitle, submitBody);
+    }
+
+    // Folds legacy per-language notes into one shared note: a single note is kept verbatim,
+    // several are joined in language order under display-name headings.
+    public static string MergeNotes(IEnumerable<(string Language, string Note)> notes)
+    {
+        List<(string Language, string Note)> filled = notes
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Note))
+            .OrderBy(entry => Array.IndexOf(All, entry.Language) is int index && index >= 0 ? index : int.MaxValue)
+            .ToList();
+        if (filled.Count == 0)
+            return string.Empty;
+        if (filled.Count == 1)
+            return filled[0].Note.Trim();
+        return string.Join("\n\n", filled.Select(entry => DisplayName(entry.Language) + "\n" + entry.Note.Trim()));
+    }
+}
+
 public sealed class LocalizedCopy
 {
     public string Language { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+
+    // Legacy per-language release note. Steam keeps a single change note per update, so this is only read
+    // to migrate older settings into RecentProject.ReleaseNote and is otherwise always empty.
     public string ChangeLog { get; set; } = string.Empty;
 }
 
@@ -149,6 +225,9 @@ public sealed class RecentProject
     public string FolderPath { get; set; } = string.Empty;
     public ulong WorkshopId { get; set; }
     public string Title { get; set; } = string.Empty;
+
+    // Release-wide change note shared by every language; empty means no change note is submitted.
+    public string ReleaseNote { get; set; } = string.Empty;
     public string PreviewPath { get; set; } = string.Empty;
     public string PreviewImageUrl { get; set; } = string.Empty;
     public string LastContentLanguage { get; set; } = string.Empty;

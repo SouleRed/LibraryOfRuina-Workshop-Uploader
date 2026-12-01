@@ -30,7 +30,7 @@ public static class CliRunner
     private const int StdErrorHandle = -12;
     private const uint DuplicateSameAccess = 0x00000002;
     private const uint LibraryOfRuinaAppId = 1256670u;
-    private static readonly string[] ContentLanguages = ["schinese", "tchinese", "english", "japanese", "koreana"];
+    private static readonly string[] ContentLanguages = WorkshopLanguages.All;
     private static string? _outFilePath;
     private static TextWriter? _cleanOut;
 
@@ -78,7 +78,7 @@ public static class CliRunner
             {
                 "help" or "-h" or "--help" or "-?" or "/?" or "guide" => HandleHelp(rest),
                 "schema" => HandleSchema(),
-                "list" => HandleList(),
+                "list" => HandleList(rest),
                 "inspect" => HandleInspect(rest),
                 "fetch" => await HandleFetchAsync(rest),
                 "configure" => HandleConfigure(rest),
@@ -172,12 +172,12 @@ public static class CliRunner
             [
                 "guide | help [--json]",
                 "schema",
-                "list",
+                "list [--brief]",
                 "inspect --folder <path>",
                 "fetch (--id <workshopId|url> | --folder <path>) [--save]",
                 "configure --folder <path> (--json <file|-> | --json-inline <json>) [--open]",
                 "open (--folder <path> | --id <workshopId|url>)",
-                "publish --folder <path> [--dry-run] [--confirm] [--page-only] [--include-description] [--visibility <Keep|Private|FriendsOnly|Public>]"
+                "publish --folder <path> [--dry-run] [--confirm] [--page-only | --no-page-only] [--include-description | --no-include-description] [--visibility <Keep|Private|FriendsOnly|Public>] [--change-log <text> | --no-change-log]"
             ],
             ConfigurePayloadExample = new ConfigurePayloadDto
             {
@@ -189,21 +189,23 @@ public static class CliRunner
                 IncludeDescription = true,
                 Visibility = "Keep",
                 Tags = ["invitation", "reception"],
+                ChangeLog = "修复了若干问题 / Bug fixes",
                 Copies =
                 [
-                    new CopyDto { Language = "schinese", Title = "模组标题", Description = "[h1]简介[/h1]\n内容...", ChangeLog = "修复了若干问题" },
-                    new CopyDto { Language = "english", Title = "Mod Title", Description = "[h1]Overview[/h1]\nDetails...", ChangeLog = "Bug fixes" }
+                    new CopyDto { Language = "schinese", Title = "模组标题", Description = "[h1]简介[/h1]\n内容..." },
+                    new CopyDto { Language = "english", Title = "Mod Title", Description = "[h1]Overview[/h1]\nDetails..." }
                 ]
             }
         });
         return new CliOutcome(0);
     }
 
-    private static CliOutcome HandleList()
+    private static CliOutcome HandleList(string[] args)
     {
+        bool brief = HasFlag(args, "--brief");
         SettingsService settingsService = new();
-        AppSettings settings = settingsService.Load();
-        List<ProjectSummaryDto> items = settings.RecentProjects.Select(ToProjectSummary).ToList();
+        AppSettings settings = LoadSettings(settingsService);
+        List<ProjectSummaryDto> items = settings.RecentProjects.Select(p => ToProjectSummary(p, includeCopies: !brief)).ToList();
         WriteJson(new ListResultDto
         {
             Ok = true,
@@ -224,7 +226,7 @@ public static class CliRunner
         ModMetadata metadata = reader.Read(folder!);
 
         SettingsService settingsService = new();
-        AppSettings settings = settingsService.Load();
+        AppSettings settings = LoadSettings(settingsService);
         RecentProject? remembered = settings.RecentProjects.FirstOrDefault(p =>
             string.Equals(p.FolderPath, metadata.FolderPath, StringComparison.OrdinalIgnoreCase));
 
@@ -251,7 +253,7 @@ public static class CliRunner
         bool save = HasFlag(args, "--save");
 
         SettingsService settingsService = new();
-        AppSettings settings = settingsService.Load();
+        AppSettings settings = LoadSettings(settingsService);
         RecentProject? matchedProject = null;
         if (!string.IsNullOrWhiteSpace(folderArg))
         {
@@ -294,8 +296,7 @@ public static class CliRunner
         {
             Language = entry.Language,
             Title = entry.Item.Title,
-            Description = entry.Item.Description,
-            ChangeLog = string.Empty
+            Description = entry.Item.Description
         }).ToList();
 
         if (save && !string.IsNullOrWhiteSpace(folderArg))
@@ -307,13 +308,13 @@ public static class CliRunner
             target.PreviewPath = string.Empty;
             target.PreviewImageUrl = primary.PreviewImageUrl ?? string.Empty;
             target.Tags = primary.Tags.ToList();
-            Dictionary<string, string> existingNotes = target.Copies.ToDictionary(c => c.Language, c => c.ChangeLog, StringComparer.OrdinalIgnoreCase);
+            target.IncludeDescription = true;
+            // Steam does not return change notes, so the pending shared release note is kept as-is.
             target.Copies = copies.Select(c => new LocalizedCopy
             {
                 Language = c.Language,
                 Title = c.Title ?? string.Empty,
-                Description = c.Description ?? string.Empty,
-                ChangeLog = existingNotes.TryGetValue(c.Language, out string? note) ? note : string.Empty
+                Description = c.Description ?? string.Empty
             }).ToList();
             target.MetadataMemorized = true;
             target.LastUsed = DateTime.UtcNow;
@@ -370,7 +371,7 @@ public static class CliRunner
             ?? throw new InvalidOperationException("Unable to parse JSON payload.");
 
         SettingsService settingsService = new();
-        AppSettings settings = settingsService.Load();
+        AppSettings settings = LoadSettings(settingsService);
         bool isNewRecord = !settings.RecentProjects.Any(p =>
             string.Equals(p.FolderPath, fullFolder, StringComparison.OrdinalIgnoreCase));
 
@@ -391,7 +392,21 @@ public static class CliRunner
         if (payload.Title is not null)
             project.Title = payload.Title.Trim();
         if (payload.PreviewPath is not null)
-            project.PreviewPath = string.IsNullOrWhiteSpace(payload.PreviewPath) ? string.Empty : Path.GetFullPath(payload.PreviewPath);
+        {
+            if (string.IsNullOrWhiteSpace(payload.PreviewPath))
+            {
+                project.PreviewPath = string.Empty;
+            }
+            else
+            {
+                string fullPreview = Path.GetFullPath(payload.PreviewPath);
+                if (!File.Exists(fullPreview))
+                    return Fail($"Preview image file not found: '{fullPreview}'");
+                if (new FileInfo(fullPreview).Length >= UploadRequestValidator.PreviewMaxBytes)
+                    return Fail($"Preview image must be smaller than {UploadRequestValidator.PreviewMaxBytes} bytes (1 MB): '{fullPreview}'");
+                project.PreviewPath = fullPreview;
+            }
+        }
         if (payload.PreviewImageUrl is not null)
             project.PreviewImageUrl = payload.PreviewImageUrl.Trim();
         if (payload.Tags is not null)
@@ -417,6 +432,7 @@ public static class CliRunner
         }
 
         List<string> updatedLanguages = [];
+        List<(string Language, string Note)> legacyNotes = [];
         if (payload.Copies is not null)
         {
             Dictionary<string, LocalizedCopy> map = project.Copies.ToDictionary(c => c.Language, StringComparer.OrdinalIgnoreCase);
@@ -436,7 +452,7 @@ public static class CliRunner
 
                 if (incoming.Title is not null) existing.Title = incoming.Title.Trim();
                 if (incoming.Description is not null) existing.Description = incoming.Description;
-                if (incoming.ChangeLog is not null) existing.ChangeLog = incoming.ChangeLog;
+                if (incoming.ChangeLog is not null) legacyNotes.Add((lang, incoming.ChangeLog));
                 updatedLanguages.Add(lang);
             }
 
@@ -454,6 +470,16 @@ public static class CliRunner
             if (string.IsNullOrWhiteSpace(project.LastContentLanguage) && updatedLanguages.Count > 0)
                 project.LastContentLanguage = updatedLanguages[0];
         }
+
+        // The change note is release-wide. Top-level "changeLog" wins; deprecated per-copy notes are merged
+        // in language order only when the top-level field is absent. An empty string clears the note.
+        if (payload.ChangeLog is not null)
+            project.ReleaseNote = payload.ChangeLog;
+        else if (legacyNotes.Count > 0)
+            project.ReleaseNote = WorkshopLanguages.MergeNotes(legacyNotes);
+
+        if (project.ReleaseNote.Length > UploadRequestValidator.ChangeLogMaxLength)
+            return Fail($"changeLog exceeds {UploadRequestValidator.ChangeLogMaxLength} characters.");
 
         project.MetadataMemorized = true;
         project.LastUsed = DateTime.UtcNow;
@@ -477,7 +503,7 @@ public static class CliRunner
         string? idArg = GetOption(args, "--id");
 
         SettingsService settingsService = new();
-        AppSettings settings = settingsService.Load();
+        AppSettings settings = LoadSettings(settingsService);
         string? targetFolder = null;
 
         if (!string.IsNullOrWhiteSpace(folderArg))
@@ -505,14 +531,26 @@ public static class CliRunner
         string fullFolder = Path.GetFullPath(folderArg!);
 
         SettingsService settingsService = new();
-        AppSettings settings = settingsService.Load();
+        AppSettings settings = LoadSettings(settingsService);
         RecentProject? project = settings.RecentProjects.FirstOrDefault(p =>
             string.Equals(p.FolderPath, fullFolder, StringComparison.OrdinalIgnoreCase));
         if (project is null)
             return Fail($"Project not found in history: '{fullFolder}'. Run 'configure' first.");
 
-        bool pageOnly = HasFlag(args, "--page-only") || project.PageOnly;
-        bool includeDescription = HasFlag(args, "--include-description") || project.IncludeDescription;
+        if (HasFlag(args, "--page-only") && HasFlag(args, "--no-page-only"))
+            return Fail("Cannot combine --page-only and --no-page-only.");
+        if (HasFlag(args, "--include-description") && HasFlag(args, "--no-include-description"))
+            return Fail("Cannot combine --include-description and --no-include-description.");
+        if (HasFlag(args, "--change-log") && HasFlag(args, "--no-change-log"))
+            return Fail("Cannot combine --change-log and --no-change-log.");
+
+        bool pageOnly = HasFlag(args, "--page-only") || (project.PageOnly && !HasFlag(args, "--no-page-only"));
+        bool includeDescription = HasFlag(args, "--include-description") || (project.IncludeDescription && !HasFlag(args, "--no-include-description"));
+
+        // Release-wide change note: stored draft by default, overridable for this run; blank means none is sent.
+        string? noteOverride = HasFlag(args, "--no-change-log") ? string.Empty : GetOption(args, "--change-log");
+        string releaseNote = (noteOverride ?? project.ReleaseNote).Trim();
+
         WorkshopVisibility? visibility = project.Visibility;
         string? visArg = GetOption(args, "--visibility");
         if (!string.IsNullOrWhiteSpace(visArg))
@@ -549,7 +587,7 @@ public static class CliRunner
                 baselines[lang] = item;
         }
 
-        List<UploadRequest> requests = BuildPlannedRequests(project, mode, pageOnly, includeDescription, visibility, baselines);
+        List<UploadRequest> requests = BuildPlannedRequests(project, mode, pageOnly, includeDescription, visibility, releaseNote, baselines);
         List<string> errors = [];
         if (requests.Count == 0)
         {
@@ -582,6 +620,7 @@ public static class CliRunner
                 Ok = errors.Count == 0,
                 DryRun = !confirm,
                 WorkshopItemId = project.WorkshopId,
+                ChangeLog = releaseNote,
                 Errors = errors,
                 Planned = plannedDtos,
                 Results = []
@@ -619,11 +658,12 @@ public static class CliRunner
         bool allSucceeded = outcomes.Count > 0 && outcomes.All(o => o.Success);
         if (resultingId > 0)
             project.WorkshopId = resultingId;
-        if (allSucceeded)
-        {
-            foreach (LocalizedCopy copy in project.Copies)
-                copy.ChangeLog = string.Empty;
-        }
+        // Clear the stored draft note once the request carrying it succeeded, so a retry of failed translations
+        // never posts the same change note twice. A one-off --change-log override leaves the draft untouched.
+        string? noteLanguage = requests.FirstOrDefault(r => r.ChangeLog.Length > 0)?.Language;
+        bool noteDelivered = noteLanguage is not null && outcomes.Any(o => o.Success && o.Language == noteLanguage);
+        if (noteDelivered && noteOverride is null)
+            project.ReleaseNote = string.Empty;
         project.LastUsed = DateTime.UtcNow;
         settingsService.Save(settings);
 
@@ -632,6 +672,7 @@ public static class CliRunner
             Ok = allSucceeded,
             DryRun = false,
             WorkshopItemId = resultingId,
+            ChangeLog = releaseNote,
             Errors = allSucceeded ? [] : outcomes.Where(o => !o.Success).Select(o => $"{o.Language}: {o.Result}").ToList(),
             Planned = plannedDtos,
             Results = outcomes
@@ -645,34 +686,13 @@ public static class CliRunner
         bool pageOnly,
         bool includeDescription,
         WorkshopVisibility? visibility,
+        string releaseNote,
         Dictionary<string, WorkshopItemMetadata> baselines)
     {
         Dictionary<string, LocalizedCopy> copyMap = project.Copies.ToDictionary(c => c.Language, StringComparer.OrdinalIgnoreCase);
 
-        string combinedNote = string.Join(
-            "\n\n",
-            ContentLanguages
-                .Where(l => copyMap.TryGetValue(l, out var c) && !string.IsNullOrWhiteSpace(c.ChangeLog))
-                .Select(l =>
-                {
-                    string note = copyMap[l].ChangeLog.Trim();
-                    return copyMap.Values.Count(c => !string.IsNullOrWhiteSpace(c.ChangeLog)) == 1
-                        ? note
-                        : $"{l}\n{note}";
-                }));
-
-        string primaryLang = !string.IsNullOrWhiteSpace(project.LastContentLanguage) && ContentLanguages.Contains(project.LastContentLanguage)
-            ? project.LastContentLanguage
-            : project.Copies.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.Title))?.Language ?? "english";
-
         string? preview = !string.IsNullOrWhiteSpace(project.PreviewPath) && File.Exists(project.PreviewPath) ? project.PreviewPath : null;
         string folder = mode == UploadMode.Update && pageOnly ? string.Empty : project.FolderPath;
-
-        List<string>? tagsToSend = mode == UploadMode.Create
-            ? project.Tags.ToList()
-            : (!baselines.TryGetValue(primaryLang, out var baseItem) || !TagsEqual(project.Tags, baseItem.Tags))
-                ? project.Tags.ToList()
-                : null;
 
         List<UploadRequest> requests = [];
 
@@ -689,27 +709,30 @@ public static class CliRunner
                 return (draftTitle.Length > 0 ? draftTitle : null, draftBody.Length > 0 ? draftBody : null);
             }
 
-            baselines.TryGetValue(lang, out WorkshopItemMetadata? b);
-            bool titleChanged = draftTitle.Length > 0 && (b is null || !string.Equals(draftTitle, b.Title.Trim(), StringComparison.Ordinal));
-            bool bodyChanged = includeDescription && ((b is not null && !string.Equals(draftBody, b.Description, StringComparison.Ordinal))
-                || (b is null && draftBody.Length > 0));
-
-            if (!titleChanged && !bodyChanged)
-                return (null, null);
-
-            // Steam's localized UGC update clears the omitted field when only Title or only Description is submitted.
-            string? title = titleChanged
-                ? draftTitle
-                : b is not null && !string.IsNullOrWhiteSpace(b.Title)
-                    ? b.Title.Trim()
-                    : draftTitle.Length > 0 ? draftTitle : null;
-            string? body = bodyChanged
-                ? draftBody
-                : b is not null
-                    ? b.Description
-                    : draftBody.Length > 0 ? draftBody : null;
-            return (title, body);
+            (string Title, string Body)? baseline = baselines.TryGetValue(lang, out WorkshopItemMetadata? b)
+                ? (b.Title, b.Description)
+                : null;
+            var diff = WorkshopLanguages.DiffLocalizedUpdate(draftTitle, draftBody, baseline, includeDescription);
+            return (diff.SubmitTitle, diff.SubmitBody);
         }
+
+        // Same primary-language rule as the GUI: prefer the remembered tab, but only if it carries something to
+        // submit (a title when creating, a text change when updating); otherwise the first language that does.
+        string preferred = !string.IsNullOrWhiteSpace(project.LastContentLanguage) && ContentLanguages.Contains(project.LastContentLanguage)
+            ? project.LastContentLanguage
+            : "english";
+        bool Qualifies(string lang) => mode == UploadMode.Create
+            ? copyMap.TryGetValue(lang, out LocalizedCopy? c) && !string.IsNullOrWhiteSpace(c.Title)
+            : DiffLanguage(lang, isPrimary: false) is { } diff && (diff.title is not null || diff.body is not null);
+        string primaryLang = Qualifies(preferred)
+            ? preferred
+            : ContentLanguages.FirstOrDefault(Qualifies) ?? preferred;
+
+        List<string>? tagsToSend = mode == UploadMode.Create
+            ? project.Tags.ToList()
+            : (!baselines.TryGetValue(primaryLang, out var baseItem) || !WorkshopLanguages.TagsEqual(project.Tags, baseItem.Tags))
+                ? project.Tags.ToList()
+                : null;
 
         var (primaryTitle, primaryBody) = DiffLanguage(primaryLang, isPrimary: true);
         bool primaryHasPayload = mode == UploadMode.Create
@@ -719,11 +742,11 @@ public static class CliRunner
             || visibility.HasValue
             || primaryTitle is not null
             || primaryBody is not null
-            || !string.IsNullOrWhiteSpace(combinedNote);
+            || releaseNote.Length > 0;
 
         if (primaryHasPayload)
         {
-            requests.Add(new UploadRequest(mode, project.WorkshopId, folder, preview, primaryTitle, tagsToSend, primaryBody, combinedNote, visibility)
+            requests.Add(new UploadRequest(mode, project.WorkshopId, folder, preview, primaryTitle, tagsToSend, primaryBody, releaseNote, visibility)
             {
                 Language = primaryLang
             });
@@ -745,8 +768,14 @@ public static class CliRunner
         return requests;
     }
 
-    private static bool TagsEqual(IReadOnlyList<string> left, IReadOnlyList<string> right) =>
-        new HashSet<string>(left, StringComparer.OrdinalIgnoreCase).SetEquals(right);
+    // Loads settings and reports on stderr (keeping JSON stdout clean) when an unreadable file had to be set aside.
+    private static AppSettings LoadSettings(SettingsService settingsService)
+    {
+        AppSettings settings = settingsService.Load();
+        if (settingsService.RecoveredBackupPath is { } backup)
+            Console.Error.WriteLine($"warning: settings file could not be read; the original was backed up to '{backup}' and empty settings are used.");
+        return settings;
+    }
 
     private static RecentProject UpsertProject(AppSettings settings, string fullFolder)
     {
@@ -759,7 +788,7 @@ public static class CliRunner
             return existing;
         }
 
-        RecentProject created = new() { FolderPath = fullFolder };
+        RecentProject created = new() { FolderPath = fullFolder, IncludeDescription = true };
         settings.RecentProjects.Insert(0, created);
         return created;
     }
@@ -786,7 +815,7 @@ public static class CliRunner
         }
     }
 
-    private static ProjectSummaryDto ToProjectSummary(RecentProject p) => new()
+    private static ProjectSummaryDto ToProjectSummary(RecentProject p, bool includeCopies = true) => new()
     {
         FolderPath = p.FolderPath,
         WorkshopId = p.WorkshopId,
@@ -798,13 +827,15 @@ public static class CliRunner
         IncludeDescription = p.IncludeDescription,
         Visibility = p.Visibility?.ToString() ?? "Keep",
         Tags = p.Tags.ToList(),
-        Copies = p.Copies.Select(c => new CopyDto
-        {
-            Language = c.Language,
-            Title = c.Title,
-            Description = c.Description,
-            ChangeLog = c.ChangeLog
-        }).ToList(),
+        ChangeLog = p.ReleaseNote,
+        Copies = includeCopies
+            ? p.Copies.Select(c => new CopyDto
+            {
+                Language = c.Language,
+                Title = c.Title,
+                Description = c.Description
+            }).ToList()
+            : [],
         LastUsedUtc = p.LastUsed.ToString("O")
     };
 
@@ -867,7 +898,7 @@ Launch without arguments to open the desktop GUI normally.
 Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` and pipe output (`| Out-String`) so PowerShell waits for the WinExe process and decodes UTF-8 CJK characters cleanly, or pass `--out <file.json>` to any JSON command.
 
 ## Data Storage
-- Settings & project drafts: `%LocalAppDataLow%\Project Moon\LibraryOfRuina\SteamworkUploader\settings.json`
+- Settings & project drafts: `%UserProfile%\AppData\LocalLow\Project Moon\LibraryOfRuina\SteamworkUploader\settings.json`
 
 ## Commands
 
@@ -876,7 +907,7 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
    - `SteamworkUploader.exe schema` (or `help --json`)
 
 2. **List remembered MOD projects**
-   - `SteamworkUploader.exe list`
+   - `SteamworkUploader.exe list [--brief]` (`--brief` omits full localized `copies` text)
 
 3. **Inspect a local MOD folder (`StageModInfo.xml`, cover, file count, size)**
    - `SteamworkUploader.exe inspect --folder "<mod-folder>"`
@@ -884,12 +915,14 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
 4. **Fetch all 5 languages from Steam Workshop** (requires Steam client running)
    - `SteamworkUploader.exe fetch --id <workshopId|url>`
    - `SteamworkUploader.exe fetch --folder "<mod-folder>" [--save]`
+   - `SteamworkUploader.exe fetch --id <workshopId|url> --folder "<mod-folder>" --save` (link a new folder and save all 5 languages)
 
 5. **Configure / write MOD draft into tool memory** (recommended for AI agents)
    - `SteamworkUploader.exe configure --folder "<mod-folder>" --json "<draft.json>" [--open]`
    - `SteamworkUploader.exe configure --folder "<mod-folder>" --json -` (read JSON from stdin)
    - `SteamworkUploader.exe configure --folder "<mod-folder>" --json-inline "{...}" [--open]`
    - Adding `--open` immediately opens the GUI on that MOD with your newly configured draft ready for human review.
+   - Optional `"previewPath"` is validated immediately (must exist and be `< 1 MB`); send `"previewPath": ""` to clear a local cover override.
 
 6. **Open GUI directly on a project**
    - `SteamworkUploader.exe open --folder "<mod-folder>"`
@@ -897,12 +930,22 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
 
 7. **Validate (dry-run) or publish directly to Steam Workshop**
    - `SteamworkUploader.exe publish --folder "<mod-folder>" --dry-run` (default when `--confirm` is omitted)
-   - `SteamworkUploader.exe publish --folder "<mod-folder>" --confirm [--page-only] [--include-description] [--visibility Keep|Private|FriendsOnly|Public]`
+   - `SteamworkUploader.exe publish --folder "<mod-folder>" --confirm [--page-only | --no-page-only] [--include-description | --no-include-description] [--visibility Keep|Private|FriendsOnly|Public] [--change-log "<text>" | --no-change-log]`
+   - `includeDescription` defaults to `true` for new projects and after `fetch --save` (unchanged descriptions are still skipped automatically via baseline diff).
+   - `--no-page-only` / `--no-include-description` override a saved `true` for this run only; conflicting flag pairs fail fast.
+   - `--change-log` replaces the saved change note for this run only (the saved draft is kept); `--no-change-log` publishes without one.
+
+## Change Log (release note)
+- Steam keeps **one** change note per update; it is not localized. Use the top-level `changeLog` field, shared by all languages.
+- Empty or omitted `changeLog` means **no change note is submitted**. Send `"changeLog": ""` to clear a saved note.
+- After the request carrying the note succeeds, the saved note is cleared automatically so it is never posted twice.
+- Deprecated: `copies[].changeLog` is still accepted when the top-level field is absent; the notes are merged in language order under language headings.
 
 ## Supported Languages & Limits
 - Languages (`copies[].language` & `lastContentLanguage`): `schinese`, `tchinese`, `english`, `japanese`, `koreana`
 - Visibility: `Keep` (update default), `Private` (create default), `FriendsOnly`, `Public`
 - Limits: Title <= 128 chars, Description <= 8000 chars, ChangeLog <= 8000 chars, Preview < 1 MB
+- Primary language: `lastContentLanguage` when it has something to submit (a title when creating, a text change when updating); otherwise the first language that does. Tags, cover, files and the change note ride on that request.
 
 ## Example `draft.json` for `configure`
 ```json
@@ -913,18 +956,17 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
   "includeDescription": true,
   "visibility": "Keep",
   "tags": ["invitation", "reception"],
+  "changeLog": "修复了若干问题 / Bug fixes",
   "copies": [
     {
       "language": "schinese",
       "title": "模组名称",
-      "description": "[h1]简介[/h1]\n支持 Steam BBCode。",
-      "changeLog": "本次更新说明"
+      "description": "[h1]简介[/h1]\n支持 Steam BBCode。"
     },
     {
       "language": "english",
       "title": "Mod Name",
-      "description": "[h1]Overview[/h1]\nSupports Steam BBCode.",
-      "changeLog": "Release notes"
+      "description": "[h1]Overview[/h1]\nSupports Steam BBCode."
     }
   ]
 }
@@ -973,7 +1015,9 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
         [DataMember(Name = "language")] public string Language { get; set; } = string.Empty;
         [DataMember(Name = "title")] public string? Title { get; set; }
         [DataMember(Name = "description")] public string? Description { get; set; }
-        [DataMember(Name = "changeLog")] public string? ChangeLog { get; set; }
+
+        // Deprecated input only: per-language notes are merged into the shared top-level changeLog. Never emitted.
+        [DataMember(Name = "changeLog", EmitDefaultValue = false)] public string? ChangeLog { get; set; }
     }
 
     [DataContract]
@@ -989,6 +1033,7 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
         [DataMember(Name = "includeDescription")] public bool IncludeDescription { get; set; }
         [DataMember(Name = "visibility")] public string Visibility { get; set; } = "Keep";
         [DataMember(Name = "tags")] public List<string> Tags { get; set; } = [];
+        [DataMember(Name = "changeLog")] public string ChangeLog { get; set; } = string.Empty;
         [DataMember(Name = "copies")] public List<CopyDto> Copies { get; set; } = [];
         [DataMember(Name = "lastUsedUtc")] public string LastUsedUtc { get; set; } = string.Empty;
     }
@@ -1043,6 +1088,7 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
         [DataMember(Name = "includeDescription")] public bool? IncludeDescription { get; set; }
         [DataMember(Name = "visibility")] public string? Visibility { get; set; }
         [DataMember(Name = "tags")] public List<string>? Tags { get; set; }
+        [DataMember(Name = "changeLog", EmitDefaultValue = false)] public string? ChangeLog { get; set; }
         [DataMember(Name = "copies")] public List<CopyDto>? Copies { get; set; }
     }
 
@@ -1087,6 +1133,7 @@ Tip for PowerShell callers: set `[Console]::OutputEncoding = [Text.UTF8Encoding]
         [DataMember(Name = "ok")] public bool Ok { get; set; }
         [DataMember(Name = "dryRun")] public bool DryRun { get; set; }
         [DataMember(Name = "workshopItemId")] public ulong WorkshopItemId { get; set; }
+        [DataMember(Name = "changeLog")] public string ChangeLog { get; set; } = string.Empty;
         [DataMember(Name = "errors")] public List<string> Errors { get; set; } = [];
         [DataMember(Name = "planned")] public List<PlannedRequestDto> Planned { get; set; } = [];
         [DataMember(Name = "results")] public List<LanguagePublishOutcomeDto> Results { get; set; } = [];

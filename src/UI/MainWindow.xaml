@@ -225,8 +225,37 @@
                         <ColumnDefinition x:Name="InspectorWidth" Width="332" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- ==================== Project Header -->
-                    <DockPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,14">
+                    <!-- ==================== Project Header (cover-tinted hero) -->
+                    <Grid Grid.Row="0" Grid.ColumnSpan="2" Height="122" Margin="-24,-16,-24,10" ClipToBounds="True">
+                        <Image Source="{Binding Source, ElementName=PreviewImage}"
+                               Stretch="UniformToFill"
+                               Margin="-80"
+                               Opacity="0.42"
+                               IsHitTestVisible="False"
+                               RenderOptions.BitmapScalingMode="LowQuality">
+                            <Image.Effect>
+                                <BlurEffect Radius="56" KernelType="Gaussian" RenderingBias="Performance" />
+                            </Image.Effect>
+                        </Image>
+                        <Border IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="#B0131312" />
+                                    <GradientStop Offset="0.45" Color="#7A131312" />
+                                    <GradientStop Offset="1" Color="#E8131312" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Offset="0" Color="#00131312" />
+                                    <GradientStop Offset="0.55" Color="#10131312" />
+                                    <GradientStop Offset="1" Color="#FF131312" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    <DockPanel Margin="24,12,24,8" VerticalAlignment="Center">
                         <StackPanel x:Name="ProjectActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="FetchWorkshopButton"
                                     Style="{StaticResource SecondaryButtonStyle}"
@@ -249,42 +278,126 @@
                             </Button>
                         </StackPanel>
 
-                        <Button x:Name="ProjectButton"
-                                HorizontalAlignment="Left"
-                                Padding="6,5,12,5"
-                                Style="{StaticResource GhostButtonStyle}"
-                                Click="ProjectMenu_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="44" Height="44" CornerRadius="0" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" Padding="0" SnapsToDevicePixels="True">
-                                    <Grid ClipToBounds="True">
-                                        <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        <Image Source="{Binding Source, ElementName=PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
-                                    </Grid>
-                                </Border>
-                                <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <StackPanel HorizontalAlignment="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Interactive cover thumbnail: hover darkens and prompts to configure image -->
+                            <Border x:Name="PreviewDropZone"
+                                    Width="88"
+                                    Height="88"
+                                    CornerRadius="0"
+                                    Background="{StaticResource CardBrush}"
+                                    BorderBrush="{StaticResource BorderStrongBrush}"
+                                    BorderThickness="1"
+                                    Padding="0"
+                                    SnapsToDevicePixels="True"
+                                    Cursor="Hand"
+                                    ToolTip="{DynamicResource ChoosePreview}"
+                                    MouseLeftButtonUp="PreviewDropZone_MouseLeftButtonUp">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.55" />
+                                </Border.Effect>
+                                <Grid ClipToBounds="True">
+                                    <TextBlock x:Name="PreviewPlaceholder"
+                                               Text="&#xEB9F;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="24"
+                                               Foreground="{StaticResource GoldDarkBrush}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                    <Image x:Name="PreviewImage"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           SnapsToDevicePixels="True" />
+                                    <Border Background="#BD131312" IsHitTestVisible="False">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Opacity" Value="0" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PreviewDropZone}" Value="True">
+                                                        <Setter Property="Opacity" Value="1" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6">
+                                            <TextBlock Text="&#xEB9F;"
+                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                       FontSize="16"
+                                                       Foreground="{StaticResource GoldLightBrush}"
+                                                       HorizontalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource ConfigureCover}"
+                                                       FontSize="11"
+                                                       Foreground="{StaticResource GoldLightBrush}"
+                                                       TextAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Button x:Name="ClearPreviewButton"
+                                            Width="22"
+                                            Height="22"
+                                            Background="#E6131312"
+                                            Foreground="{StaticResource GoldLightBrush}"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            Margin="4"
+                                            ToolTip="{DynamicResource ClearPreviewTooltip}"
+                                            Visibility="Collapsed"
+                                            Click="ClearPreviewButton_Click">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource TinyIconButtonStyle}">
+                                                <Setter Property="Opacity" Value="0" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PreviewDropZone}" Value="True">
+                                                        <Setter Property="Opacity" Value="1" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <!-- Project switcher dropdown (scoped to title & metadata text area only) -->
+                            <Button x:Name="ProjectButton"
+                                    Margin="10,0,0,0"
+                                    Padding="10,5,12,5"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Click="ProjectMenu_Click">
+                                <StackPanel VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock x:Name="ProjectTitle"
-                                                   FontSize="19"
+                                                   FontSize="22"
                                                    FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextBrush}"
-                                                   MaxWidth="420"
+                                                   Foreground="{StaticResource GoldLightBrush}"
+                                                   MaxWidth="460"
                                                    TextTrimming="CharacterEllipsis"
                                                    VerticalAlignment="Center" />
                                         <TextBlock Text="&#xE70D;"
                                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                    FontSize="10"
                                                    Foreground="{StaticResource GoldBrush}"
-                                                   Margin="10,2,0,0"
+                                                   Margin="10,3,0,0"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <TextBlock x:Name="ProjectSub"
-                                               Foreground="{StaticResource TextMutedBrush}"
-                                               FontSize="12"
-                                               Margin="0,2,0,0" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                                        <Border Padding="9,2,10,3" CornerRadius="10" Background="#26D8B878" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock x:Name="ModeChipIcon" Text="&#xE895;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{StaticResource GoldBrush}" VerticalAlignment="Center" Margin="0,1,6,0" />
+                                                <TextBlock x:Name="ModeChipText" FontSize="11.5" Foreground="{StaticResource GoldLightBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock x:Name="ProjectSub"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   FontSize="12"
+                                                   Margin="10,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </StackPanel>
-                            </StackPanel>
-                        </Button>
+                            </Button>
+                        </StackPanel>
                     </DockPanel>
+                    </Grid>
 
                     <!-- Project Switcher Popup -->
                     <Popup x:Name="ProjectMenu"
@@ -359,7 +472,14 @@
                                                                         </Style>
                                                                     </Border.Style>
                                                                 </Border>
-                                                                <StackPanel Grid.Column="1">
+                                                                <DockPanel Grid.Column="1">
+                                                                <Border DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,11,0" VerticalAlignment="Center" Background="#151513" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                                                    <Grid ClipToBounds="True">
+                                                                        <TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                    </Grid>
+                                                                </Border>
+                                                                <StackPanel VerticalAlignment="Center">
                                                                     <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
                                                                     <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
                                                                         <TextBlock.Style>
@@ -376,8 +496,9 @@
                                                                             </Style>
                                                                         </TextBlock.Style>
                                                                     </TextBlock>
-                                                                    <TextBlock Text="{Binding FolderPath}" FontSize="11" Margin="0,2,0,0" Foreground="{StaticResource TextFaintBrush}" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Text="{Binding FolderName}" FontSize="11" Margin="0,2,0,0" Foreground="{StaticResource TextFaintBrush}" TextTrimming="CharacterEllipsis" />
                                                                 </StackPanel>
+                                                                </DockPanel>
                                                                 <Button Grid.Column="2"
                                                                         Tag="{Binding}"
                                                                         VerticalAlignment="Top"
@@ -432,12 +553,18 @@
                         </Border>
                     </Popup>
 
-                    <!-- ==================== Workspace Tabs (工坊文案 / 文件与封面 / 本次发布[窄屏]) -->
+                    <!-- ==================== Workspace Tabs (工坊文案 / 文件与封面 / 更新记录 / 本次发布[窄屏]) -->
                     <Grid Grid.Row="1" Grid.Column="0" Margin="0,0,0,0">
                         <Border Height="1" VerticalAlignment="Bottom" Margin="-10,0,-4,0" Background="{StaticResource BorderBrush}" />
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="Nav1" GroupName="Workspace" Style="{StaticResource WorkspaceTabRadioStyle}" IsChecked="True" Content="{DynamicResource CopyTab}" Checked="WorkspaceTab_Checked" />
                             <RadioButton x:Name="Nav0" GroupName="Workspace" Style="{StaticResource WorkspaceTabRadioStyle}" Margin="24,0,0,0" Content="{DynamicResource FilesCover}" Checked="WorkspaceTab_Checked" />
+                            <RadioButton x:Name="NavNotes" GroupName="Workspace" Style="{StaticResource WorkspaceTabRadioStyle}" Margin="24,0,0,0" Checked="WorkspaceTab_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{DynamicResource ChangeLogTab}" VerticalAlignment="Center" />
+                                    <Ellipse x:Name="NavNotesDot" Width="5" Height="5" Margin="6,0,0,0" VerticalAlignment="Center" Fill="{StaticResource GoldBrush}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </RadioButton>
                             <RadioButton x:Name="Nav2" GroupName="Workspace" Style="{StaticResource WorkspaceTabRadioStyle}" Margin="24,0,0,0" Visibility="Collapsed" Checked="WorkspaceTab_Checked">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{DynamicResource ThisRelease}" VerticalAlignment="Center" />
@@ -447,136 +574,176 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- ==================== Main Editor Area -->
-                    <ScrollViewer x:Name="FormScrollViewer"
-                                  Grid.Row="2"
-                                  Grid.Column="0"
-                                  Style="{StaticResource OuterScrollViewerStyle}"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Padding="0,0,4,0">
-                        <StackPanel x:Name="FormPanel" Margin="0,14,0,16">
+                    <!-- ==================== Main Editor Area (viewport-locked, zero outer tab scrolling) -->
+                    <Grid x:Name="FormPanel"
+                          Grid.Row="2"
+                          Grid.Column="0"
+                          Margin="0,14,0,14">
 
-                            <!-- TAB 1: Workshop Copy (5-language editor) -->
-                            <Border Style="{StaticResource CardStyle}" Visibility="{Binding IsChecked, ElementName=Nav1, Converter={StaticResource ShowWhenSelected}}">
-                                <StackPanel>
-                                    <!-- 5-language underline bar -->
-                                    <Grid Margin="0,0,0,18">
-                                        <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource BorderBrush}" />
-                                        <WrapPanel x:Name="ContentTabs" Margin="0,0,0,2" SizeChanged="ContentTabs_SizeChanged">
-                                            <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="简体中文" Tag="schinese" Checked="ContentLanguage_Checked" />
-                                            <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="繁體中文" Tag="tchinese" Checked="ContentLanguage_Checked" />
-                                            <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="English" Tag="english" Checked="ContentLanguage_Checked" IsChecked="True" />
-                                            <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="日本語" Tag="japanese" Checked="ContentLanguage_Checked" />
-                                            <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="한국어" Tag="koreana" Checked="ContentLanguage_Checked" />
-                                        </WrapPanel>
-                                        <Border x:Name="TabLine"
-                                                Height="2"
-                                                Width="68"
-                                                CornerRadius="1"
-                                                Background="{StaticResource GoldBrush}"
-                                                HorizontalAlignment="Left"
-                                                VerticalAlignment="Bottom"
-                                                IsHitTestVisible="False">
-                                            <Border.RenderTransform>
-                                                <TranslateTransform x:Name="TabShift" />
-                                            </Border.RenderTransform>
-                                        </Border>
-                                    </Grid>
+                        <!-- TAB 1: Workshop Copy (5-language editor; description stretches to bottom and shrinks with viewport) -->
+                        <Border Style="{StaticResource CardStyle}"
+                                VerticalAlignment="Stretch"
+                                Visibility="{Binding IsChecked, ElementName=Nav1, Converter={StaticResource ShowWhenSelected}}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
 
-                                    <!-- Title -->
-                                    <Grid>
-                                        <TextBlock Text="{DynamicResource TitleLabel}" Style="{StaticResource FieldLabelStyle}" />
-                                        <TextBlock x:Name="TitleCounterText" Text="0 / 128" Style="{StaticResource CounterTextStyle}" />
-                                    </Grid>
-                                    <TextBox x:Name="TitleTextBox" TextChanged="UploadInput_TextChanged" />
+                                <!-- 5-language underline bar -->
+                                <Grid Grid.Row="0" Margin="0,0,0,18">
+                                    <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource BorderBrush}" />
+                                    <WrapPanel x:Name="ContentTabs" Margin="0,0,0,2" SizeChanged="ContentTabs_SizeChanged">
+                                        <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="简体中文" Tag="schinese" Checked="ContentLanguage_Checked" />
+                                        <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="繁體中文" Tag="tchinese" Checked="ContentLanguage_Checked" />
+                                        <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="English" Tag="english" Checked="ContentLanguage_Checked" IsChecked="True" />
+                                        <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="日本語" Tag="japanese" Checked="ContentLanguage_Checked" />
+                                        <RadioButton GroupName="WorkLang" Style="{StaticResource UnderlineTabRadioStyle}" Content="한국어" Tag="koreana" Checked="ContentLanguage_Checked" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="LanguageFillText"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,2,4"
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextFaintBrush}"
+                                               IsHitTestVisible="False" />
+                                    <Border x:Name="TabLine"
+                                            Height="2"
+                                            Width="68"
+                                            CornerRadius="1"
+                                            Background="{StaticResource GoldBrush}"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Bottom"
+                                            IsHitTestVisible="False">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform x:Name="TabShift" />
+                                        </Border.RenderTransform>
+                                    </Border>
+                                </Grid>
 
-                                    <!-- Description header + Edit/Preview toggle -->
-                                    <Grid Margin="0,18,0,6">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{DynamicResource DescriptionLabel}" Style="{StaticResource FieldLabelStyle}" Margin="0" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="DescriptionCounterText" Grid.Column="2" Text="0 / 8000" Style="{StaticResource CounterTextStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
-                                        <Border Grid.Column="3" Style="{StaticResource SegmentHostStyle}" Padding="2">
-                                            <StackPanel Orientation="Horizontal">
-                                                <RadioButton x:Name="BodyEditRadio"
-                                                             GroupName="BodyMode"
-                                                             Style="{StaticResource SegmentRadioStyle}"
-                                                             MinHeight="24"
-                                                             Padding="10,0"
-                                                             FontSize="11.5"
-                                                             Content="{DynamicResource EditMode}"
-                                                             IsChecked="True"
-                                                             Checked="BodyMode_Checked" />
-                                                <RadioButton x:Name="BodyPreviewRadio"
-                                                             GroupName="BodyMode"
-                                                             Style="{StaticResource SegmentRadioStyle}"
-                                                             MinHeight="24"
-                                                             Padding="10,0"
-                                                             FontSize="11.5"
-                                                             Content="{DynamicResource PreviewMode}"
-                                                             Checked="BodyMode_Checked" />
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
+                                <!-- Title -->
+                                <Grid Grid.Row="1">
+                                    <TextBlock Text="{DynamicResource TitleLabel}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock x:Name="TitleCounterText" Text="0 / 128" Style="{StaticResource CounterTextStyle}" />
+                                </Grid>
+                                <TextBox x:Name="TitleTextBox" Grid.Row="2" TextChanged="UploadInput_TextChanged" />
 
-                                    <!-- Description editor OR BBCode preview -->
-                                    <Grid>
-                                        <TextBox x:Name="DescriptionTextBox"
-                                                 Style="{StaticResource MultiLineTextBoxStyle}"
-                                                 MinHeight="230"
-                                                 MaxHeight="380"
-                                                 TextChanged="UploadInput_TextChanged"
-                                                 Visibility="{Binding IsChecked, ElementName=BodyEditRadio, Converter={StaticResource ShowWhenSelected}}" />
-                                        <Border x:Name="BodyPreviewBorder"
-                                                MinHeight="230"
-                                                MaxHeight="380"
-                                                Background="{StaticResource InputBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="7"
-                                                Padding="14,12"
-                                                Visibility="{Binding IsChecked, ElementName=BodyPreviewRadio, Converter={StaticResource ShowWhenSelected}}">
-                                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                                <TextBlock x:Name="BodySample"
-                                                           TextWrapping="Wrap"
-                                                           LineHeight="22"
-                                                           Foreground="{StaticResource TextBrush}" />
-                                            </ScrollViewer>
-                                        </Border>
-                                    </Grid>
-
-                                    <!-- Per-language release note -->
-                                    <Border Margin="0,16,0,0"
-                                            Background="{StaticResource SurfaceBrush}"
+                                <!-- Description header + Edit/Preview toggle -->
+                                <Grid Grid.Row="3" Margin="0,18,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource DescriptionLabel}" Style="{StaticResource FieldLabelStyle}" Margin="0" VerticalAlignment="Center" />
+                                    <!-- BBCode quick-format toolbar (edit mode only) -->
+                                    <Border Grid.Column="1"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Margin="14,0,8,0"
+                                            Padding="3,0"
+                                            CornerRadius="7"
+                                            Background="{StaticResource InputBrush}"
                                             BorderBrush="{StaticResource BorderBrush}"
                                             BorderThickness="1"
-                                            CornerRadius="8"
-                                            Padding="4,2">
-                                        <Expander x:Name="NoteSection" Header="{DynamicResource ChangeLogLabel}" Foreground="{StaticResource TextGoldBrush}">
-                                            <StackPanel Margin="8,4,8,10">
-                                                <Grid>
-                                                    <TextBlock Style="{StaticResource HintTextStyle}" Text="{DynamicResource ReleaseNoteLanguagesHint}" VerticalAlignment="Center" Margin="0,0,70,6" />
-                                                    <TextBlock x:Name="ChangeLogCounterText" Text="0 / 8000" Style="{StaticResource CounterTextStyle}" />
-                                                </Grid>
-                                                <TextBox x:Name="ChangeLogTextBox"
-                                                         Style="{StaticResource MultiLineTextBoxStyle}"
-                                                         Height="88"
-                                                         Tag="{DynamicResource ChangeLogPlaceholder}"
-                                                         TextChanged="UploadInput_TextChanged" />
-                                            </StackPanel>
-                                        </Expander>
+                                            Visibility="{Binding IsChecked, ElementName=BodyEditRadio, Converter={StaticResource ShowWhenSelected}}">
+                                        <StackPanel x:Name="BbToolbar" Orientation="Horizontal">
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="h1" ToolTip="[h1]" Click="BbTool_Click">
+                                                <TextBlock Text="H1" FontSize="11" FontWeight="Bold" />
+                                            </Button>
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="h2" ToolTip="[h2]" Click="BbTool_Click">
+                                                <TextBlock Text="H2" FontSize="11" FontWeight="SemiBold" />
+                                            </Button>
+                                            <Border Width="1" Margin="3,7" Background="{StaticResource BorderBrush}" />
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="b" ToolTip="[b]" Click="BbTool_Click">
+                                                <TextBlock Text="&#xE8DD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" />
+                                            </Button>
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="i" ToolTip="[i]" Click="BbTool_Click">
+                                                <TextBlock Text="&#xE8DB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" />
+                                            </Button>
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="u" ToolTip="[u]" Click="BbTool_Click">
+                                                <TextBlock Text="&#xE8DC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" />
+                                            </Button>
+                                            <Border Width="1" Margin="3,7" Background="{StaticResource BorderBrush}" />
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="url" ToolTip="[url=…]" Click="BbTool_Click">
+                                                <TextBlock Text="&#xE71B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" />
+                                            </Button>
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="list" ToolTip="[list][*]" Click="BbTool_Click">
+                                                <TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" />
+                                            </Button>
+                                            <Button Style="{StaticResource ToolGlyphButtonStyle}" Tag="hr" ToolTip="[hr][/hr]" Click="BbTool_Click">
+                                                <TextBlock Text="―" FontSize="12" FontWeight="Bold" />
+                                            </Button>
+                                        </StackPanel>
                                     </Border>
-                                </StackPanel>
-                            </Border>
+                                    <TextBlock x:Name="DescriptionCounterText" Grid.Column="2" Text="0 / 8000" Style="{StaticResource CounterTextStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <Border Grid.Column="3" Style="{StaticResource SegmentHostStyle}" Padding="2">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="BodyEditRadio"
+                                                         GroupName="BodyMode"
+                                                         Style="{StaticResource SegmentRadioStyle}"
+                                                         MinHeight="24"
+                                                         Padding="10,0"
+                                                         FontSize="11.5"
+                                                         Content="{DynamicResource EditMode}"
+                                                         IsChecked="True"
+                                                         Checked="BodyMode_Checked" />
+                                            <RadioButton x:Name="BodyPreviewRadio"
+                                                         GroupName="BodyMode"
+                                                         Style="{StaticResource SegmentRadioStyle}"
+                                                         MinHeight="24"
+                                                         Padding="10,0"
+                                                         FontSize="11.5"
+                                                         Content="{DynamicResource PreviewMode}"
+                                                         Checked="BodyMode_Checked" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
 
-                            <!-- TAB 2: Files, Cover & Tags -->
-                            <Border Style="{StaticResource CardStyle}" Visibility="{Binding IsChecked, ElementName=Nav0, Converter={StaticResource ShowWhenSelected}}">
-                                <StackPanel>
+                                <!-- Description editor OR BBCode preview (fills remaining card height) -->
+                                <Grid Grid.Row="4">
+                                    <TextBox x:Name="DescriptionTextBox"
+                                             Style="{StaticResource MultiLineTextBoxStyle}"
+                                             MinHeight="80"
+                                             VerticalAlignment="Stretch"
+                                             TextChanged="UploadInput_TextChanged"
+                                             Visibility="{Binding IsChecked, ElementName=BodyEditRadio, Converter={StaticResource ShowWhenSelected}}" />
+                                    <Border x:Name="BodyPreviewBorder"
+                                            MinHeight="80"
+                                            VerticalAlignment="Stretch"
+                                            Background="{StaticResource InputBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="7"
+                                            Padding="14,12"
+                                            Visibility="{Binding IsChecked, ElementName=BodyPreviewRadio, Converter={StaticResource ShowWhenSelected}}">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <TextBlock x:Name="BodySample"
+                                                       TextWrapping="Wrap"
+                                                       LineHeight="22"
+                                                       Foreground="{StaticResource TextBrush}" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- TAB 2: Files & Tags (compact divider-free layout; cover configuration lives in the persistent header) -->
+                        <Border Style="{StaticResource CardStyle}"
+                                VerticalAlignment="Top"
+                                Visibility="{Binding IsChecked, ElementName=Nav0, Converter={StaticResource ShowWhenSelected}}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0">
                                     <TextBlock Text="{DynamicResource FolderLabel}" Style="{StaticResource FieldLabelStyle}" />
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -609,7 +776,7 @@
                                             </StackPanel>
                                         </Button>
                                     </Grid>
-                                    <StackPanel Orientation="Horizontal" Margin="2,8,0,0">
+                                    <StackPanel Orientation="Horizontal" Margin="2,7,0,0">
                                         <TextBlock x:Name="FolderInfoIcon"
                                                    Text="&#xE946;"
                                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
@@ -624,212 +791,159 @@
                                                    TextWrapping="Wrap"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
-
-                                    <!-- Target Workshop Item (Update mode only) -->
-                                    <StackPanel x:Name="WorkshopItemPanel" Margin="0,18,0,0">
-                                        <TextBlock Text="{DynamicResource WorkshopIdLabelUpdate}" Style="{StaticResource FieldLabelStyle}" />
-                                        <Grid>
-                                            <TextBox x:Name="WorkshopIdTextBox"
-                                                     Padding="34,0,10,0"
-                                                     Tag="{DynamicResource WorkshopInputHint}"
-                                                     ToolTip="{DynamicResource WorkshopIdHint}"
-                                                     TextChanged="WorkshopIdTextBox_TextChanged" />
-                                            <TextBlock Text="&#xE71B;"
-                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                       FontSize="13"
-                                                       Foreground="{StaticResource GoldBrush}"
-                                                       VerticalAlignment="Center"
-                                                       Margin="12,0,0,0"
-                                                       IsHitTestVisible="False" />
-                                        </Grid>
-                                        <TextBlock x:Name="OnlineInfoText"
-                                                   Margin="2,7,0,0"
-                                                   FontSize="12"
-                                                   Foreground="{StaticResource TextMutedBrush}"
-                                                   TextWrapping="Wrap"
-                                                   Visibility="Collapsed" />
-                                    </StackPanel>
-
-                                    <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,20,0,18" />
-
-                                    <!-- Balanced 2-column Cover + Tags -->
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="212" />
-                                            <ColumnDefinition Width="24" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0">
-                                            <TextBlock Text="{DynamicResource PreviewLabel}" Style="{StaticResource FieldLabelStyle}" />
-                                            <Border x:Name="PreviewDropZone"
-                                                    HorizontalAlignment="Left"
-                                                    Background="{StaticResource InputBrush}"
-                                                    BorderBrush="{StaticResource BorderBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="0"
-                                                    Padding="0"
-                                                    SnapsToDevicePixels="True"
-                                                    Cursor="Hand"
-                                                    ToolTip="{DynamicResource ChoosePreview}"
-                                                    MouseLeftButtonUp="PreviewDropZone_MouseLeftButtonUp">
-                                                <Grid ClipToBounds="True">
-                                                    <Image x:Name="PreviewImage"
-                                                           MaxWidth="210"
-                                                           MaxHeight="210"
-                                                           Margin="0"
-                                                           Stretch="Uniform"
-                                                           SnapsToDevicePixels="True"
-                                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    <Grid x:Name="PreviewPlaceholder" Width="210" Height="210">
-                                                        <Rectangle Margin="8" RadiusX="0" RadiusY="0" Stroke="{StaticResource BorderBrush}" StrokeDashArray="4,3" StrokeThickness="1" SnapsToDevicePixels="True" IsHitTestVisible="False" />
-                                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0">
-                                                            <Grid Width="42" Height="42" HorizontalAlignment="Center">
-                                                                <Border Width="28" Height="28" BorderBrush="{StaticResource GoldDarkBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-                                                                    <Border.RenderTransform>
-                                                                        <RotateTransform Angle="45" />
-                                                                    </Border.RenderTransform>
-                                                                </Border>
-                                                                <TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            </Grid>
-                                                            <TextBlock Text="{DynamicResource PreviewMissing}" Foreground="{StaticResource TextGoldBrush}" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0" />
-                                                            <TextBlock Text="{DynamicResource PreviewRequirement}" Foreground="{StaticResource TextFaintBrush}" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                                        </StackPanel>
-                                                    </Grid>
-                                                    <Border x:Name="OnlinePreviewBadge"
-                                                            HorizontalAlignment="Left"
-                                                            VerticalAlignment="Bottom"
-                                                            Margin="6"
-                                                            Padding="7,3"
-                                                            CornerRadius="0"
-                                                            Background="#E6131312"
-                                                            BorderBrush="{StaticResource BorderStrongBrush}"
-                                                            BorderThickness="1"
-                                                            IsHitTestVisible="False"
-                                                            Visibility="Collapsed">
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Setter Property="Opacity" Value="0" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PreviewDropZone}" Value="True">
-                                                                        <Setter Property="Opacity" Value="1" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
-                                                        <TextBlock Text="{DynamicResource OnlinePreviewBadge}" FontSize="11" Foreground="{StaticResource GoldLightBrush}" />
-                                                    </Border>
-                                                    <Button x:Name="ClearPreviewButton"
-                                                            Width="24" Height="24"
-                                                            Background="#E6131312"
-                                                            Foreground="{StaticResource GoldLightBrush}"
-                                                            HorizontalAlignment="Right"
-                                                            VerticalAlignment="Top"
-                                                            Margin="6"
-                                                            ToolTip="{DynamicResource ClearPreviewTooltip}"
-                                                            Visibility="Collapsed"
-                                                            Click="ClearPreviewButton_Click">
-                                                        <Button.Style>
-                                                            <Style TargetType="Button" BasedOn="{StaticResource TinyIconButtonStyle}">
-                                                                <Setter Property="Opacity" Value="0" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PreviewDropZone}" Value="True">
-                                                                        <Setter Property="Opacity" Value="1" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Button.Style>
-                                                    </Button>
-                                                </Grid>
-                                            </Border>
-                                            <TextBlock x:Name="PreviewInfoText"
-                                                       Margin="2,8,0,0"
-                                                       FontSize="11.5"
-                                                       Foreground="{StaticResource TextFaintBrush}"
-                                                       TextWrapping="Wrap" />
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="2">
-                                            <Grid>
-                                                <TextBlock Text="{DynamicResource TagsLabel}" Style="{StaticResource FieldLabelStyle}" />
-                                                <TextBlock Text="{DynamicResource TagsHint}" Style="{StaticResource CounterTextStyle}" />
-                                            </Grid>
-                                            <Border x:Name="TagEditorBorder"
-                                                    MinHeight="44"
-                                                    Background="{StaticResource InputBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="7"
-                                                    Padding="6,5"
-                                                    Cursor="IBeam"
-                                                    MouseLeftButtonDown="TagEditor_MouseLeftButtonDown">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-                                                        <Style.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
-                                                            </Trigger>
-                                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                                <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}" />
-                                                            </Trigger>
-                                                            <Trigger Property="IsEnabled" Value="False">
-                                                                <Setter Property="Opacity" Value="0.5" />
-                                                            </Trigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <WrapPanel>
-                                                    <ItemsControl x:Name="TagsItemsControl" Focusable="False">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate>
-                                                                <WrapPanel />
-                                                            </ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Margin="0,2,6,2"
-                                                                        Padding="10,0,4,0"
-                                                                        Height="26"
-                                                                        CornerRadius="13"
-                                                                        Background="#26D8B878"
-                                                                        BorderBrush="{StaticResource BorderStrongBrush}"
-                                                                        BorderThickness="1"
-                                                                        Cursor="Arrow">
-                                                                    <StackPanel Orientation="Horizontal">
-                                                                        <TextBlock Text="{Binding}" Foreground="{StaticResource GoldLightBrush}" FontSize="12" VerticalAlignment="Center" />
-                                                                        <Button Style="{StaticResource TinyIconButtonStyle}" Tag="{Binding}" Margin="5,0,0,0" Click="RemoveTag_Click" />
-                                                                    </StackPanel>
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                    <TextBox x:Name="TagInputTextBox"
-                                                             Style="{StaticResource BareTextBoxStyle}"
-                                                             MinWidth="140"
-                                                             Height="28"
-                                                             Margin="4,1,0,1"
-                                                             Tag="{DynamicResource TagInputPlaceholder}"
-                                                             PreviewKeyDown="TagInputTextBox_PreviewKeyDown"
-                                                             TextChanged="TagInputTextBox_TextChanged"
-                                                             LostKeyboardFocus="TagInputTextBox_LostKeyboardFocus" />
-                                                </WrapPanel>
-                                            </Border>
-                                        </StackPanel>
-                                    </Grid>
                                 </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
 
-                    <!-- Compact-mode host so the Release tab scrolls and clips identically to the editor tabs -->
-                    <ScrollViewer x:Name="CompactInspectorScroll"
-                                  Grid.Row="2"
-                                  Grid.Column="0"
-                                  Style="{StaticResource OuterScrollViewerStyle}"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Padding="0,0,4,0"
-                                  Visibility="Collapsed" />
+                                <!-- Target Workshop Item (Update mode only) -->
+                                <StackPanel x:Name="WorkshopItemPanel" Grid.Row="1" Margin="0,14,0,0">
+                                    <TextBlock Text="{DynamicResource WorkshopIdLabelUpdate}" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <TextBox x:Name="WorkshopIdTextBox"
+                                                 Padding="34,0,10,0"
+                                                 Tag="{DynamicResource WorkshopInputHint}"
+                                                 ToolTip="{DynamicResource WorkshopIdHint}"
+                                                 TextChanged="WorkshopIdTextBox_TextChanged" />
+                                        <TextBlock Text="&#xE71B;"
+                                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                   FontSize="13"
+                                                   Foreground="{StaticResource GoldBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="12,0,0,0"
+                                                   IsHitTestVisible="False" />
+                                    </Grid>
+                                    <TextBlock x:Name="OnlineInfoText"
+                                               Margin="2,6,0,0"
+                                               FontSize="12"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               TextWrapping="Wrap"
+                                               Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- Tags (shrinks with remaining height and scrolls internally when needed) -->
+                                <Grid Grid.Row="2" Margin="0,14,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Grid Grid.Row="0">
+                                        <TextBlock Text="{DynamicResource TagsLabel}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBlock Text="{DynamicResource TagsHint}" Style="{StaticResource CounterTextStyle}" />
+                                    </Grid>
+                                    <Border x:Name="TagEditorBorder"
+                                            Grid.Row="1"
+                                            VerticalAlignment="Top"
+                                            MinHeight="44"
+                                            Background="{StaticResource InputBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="7"
+                                            Padding="6,5"
+                                            Cursor="IBeam"
+                                            MouseLeftButtonDown="TagEditor_MouseLeftButtonDown">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter Property="Opacity" Value="0.5" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <ScrollViewer Style="{StaticResource OuterScrollViewerStyle}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <WrapPanel>
+                                                <ItemsControl x:Name="TagsItemsControl" Focusable="False">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Margin="0,2,6,2"
+                                                                    Padding="10,0,4,0"
+                                                                    Height="26"
+                                                                    CornerRadius="13"
+                                                                    Background="#26D8B878"
+                                                                    BorderBrush="{StaticResource BorderStrongBrush}"
+                                                                    BorderThickness="1"
+                                                                    Cursor="Arrow">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding}" Foreground="{StaticResource GoldLightBrush}" FontSize="12" VerticalAlignment="Center" />
+                                                                    <Button Style="{StaticResource TinyIconButtonStyle}" Tag="{Binding}" Margin="5,0,0,0" Click="RemoveTag_Click" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBox x:Name="TagInputTextBox"
+                                                         Style="{StaticResource BareTextBoxStyle}"
+                                                         MinWidth="140"
+                                                         Height="28"
+                                                         Margin="4,1,0,1"
+                                                         Tag="{DynamicResource TagInputPlaceholder}"
+                                                         PreviewKeyDown="TagInputTextBox_PreviewKeyDown"
+                                                         TextChanged="TagInputTextBox_TextChanged"
+                                                         LostKeyboardFocus="TagInputTextBox_LostKeyboardFocus" />
+                                            </WrapPanel>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- TAB 3: Release-wide change notes (keeps comfortable max height, shrinks smoothly when bottom rises) -->
+                        <Grid Visibility="{Binding IsChecked, ElementName=NavNotes, Converter={StaticResource ShowWhenSelected}}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" MaxHeight="360" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0" Style="{StaticResource CardStyle}" VerticalAlignment="Stretch">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xE70B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource GoldBrush}" VerticalAlignment="Center" Margin="0,1,8,0" />
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource ChangeLogLabel}" Style="{StaticResource FieldLabelStyle}" Margin="0" VerticalAlignment="Center" />
+                                        <Border Grid.Column="2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" Padding="8,1,9,2" CornerRadius="9" Background="{StaticResource GoldDimBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{StaticResource GoldBrush}" VerticalAlignment="Center" Margin="0,1,5,0" />
+                                                <TextBlock Text="{DynamicResource ChangeLogSharedBadge}" FontSize="11" Foreground="{StaticResource TextGoldBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock x:Name="ChangeLogCounterText" Grid.Column="3" Text="0 / 8000" Style="{StaticResource CounterTextStyle}" Margin="0" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <TextBox x:Name="ChangeLogTextBox"
+                                             Grid.Row="1"
+                                             Style="{StaticResource MultiLineTextBoxStyle}"
+                                             MinHeight="60"
+                                             VerticalAlignment="Stretch"
+                                             Tag="{DynamicResource ChangeLogPlaceholder}"
+                                             TextChanged="UploadInput_TextChanged" />
+                                    <TextBlock Grid.Row="2" Style="{StaticResource HintTextStyle}" FontSize="11.5" Foreground="{StaticResource TextFaintBrush}" Text="{DynamicResource ReleaseNoteLanguagesHint}" Margin="2,10,0,0" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- Compact-mode host (viewport-locked, zero outer scrolling; PlanRowsScroll handles inner scrolling) -->
+                    <Grid x:Name="CompactInspectorHost"
+                          Grid.Row="2"
+                          Grid.Column="0"
+                          Margin="0,14,0,14"
+                          Visibility="Collapsed" />
 
                     <!-- ==================== Right-hand Release Inspector Card -->
                     <Border x:Name="InspectorCard"
@@ -853,127 +967,148 @@
                                     BorderThickness="0,0,0,1"
                                     Padding="2,0,2,10"
                                     Margin="0,0,0,12">
-                                <TextBlock Text="{DynamicResource ThisRelease}"
-                                           Foreground="{StaticResource GoldLightBrush}"
-                                           FontSize="13.5"
-                                           FontWeight="SemiBold" />
+                                <DockPanel>
+                                    <TextBlock x:Name="PlanSummaryText"
+                                               DockPanel.Dock="Right"
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextFaintBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Grid Width="12" Height="12" VerticalAlignment="Center" Margin="0,1,9,0">
+                                        <Border Width="8" Height="8" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                            <Border.RenderTransform>
+                                                <RotateTransform Angle="45" />
+                                            </Border.RenderTransform>
+                                        </Border>
+                                        <Border Width="3" Height="3" Background="{StaticResource GoldBrush}" RenderTransformOrigin="0.5,0.5">
+                                            <Border.RenderTransform>
+                                                <RotateTransform Angle="45" />
+                                            </Border.RenderTransform>
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Text="{DynamicResource ThisRelease}"
+                                               Foreground="{StaticResource GoldLightBrush}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
                             </Border>
                             <Grid Grid.Row="1">
-                                <ScrollViewer x:Name="InspectorEditScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0" PreviewMouseWheel="InspectorEditScroll_PreviewMouseWheel">
-                                    <StackPanel>
+                                <!-- Edit / Plan view: sticky switches on top, dedicated scroll region for plan rows, sticky visibility on bottom -->
+                                <Grid x:Name="InspectorEdit">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                        <!-- Edit / Plan view -->
-                                        <StackPanel x:Name="InspectorEdit">
-                                            <!-- Release scope switches (Update mode only) -->
-                                            <Border x:Name="ScopeBorder"
-                                                    Background="{StaticResource InputBrush}"
-                                                    BorderBrush="{StaticResource BorderBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="8"
-                                                    Padding="12,10"
-                                                    Margin="0,0,0,14"
-                                                    Visibility="{Binding Visibility, ElementName=WorkshopItemPanel}">
-                                                <StackPanel>
-                                                    <CheckBox x:Name="PageOnly"
-                                                              Style="{StaticResource WorkshopSwitch}"
-                                                              Content="{DynamicResource PageOnlyLabel}"
-                                                              Margin="0,0,0,10"
-                                                              Click="PageOnly_Click" />
-                                                    <CheckBox x:Name="IncludeDescription"
-                                                              Style="{StaticResource WorkshopSwitch}"
-                                                              Content="{DynamicResource IncludeBody}"
-                                                              Click="Scope_Click" />
-                                                </StackPanel>
-                                            </Border>
-
-                                            <!-- Structured live plan rows -->
-                                            <StackPanel x:Name="PlanRowsPanel" Margin="2,0,2,10" />
-
-                                            <Button x:Name="CompareButton"
-                                                    Style="{StaticResource SecondaryButtonStyle}"
-                                                    MinHeight="34"
-                                                    Margin="0,2,0,14"
-                                                    Click="Compare_Click">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="&#xE8AB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                    <TextBlock Text="{DynamicResource CompareText}" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Button>
-
-                                            <Border x:Name="InspectorDivider" Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,12" />
-
-                                            <!-- Visibility 2x2 grid -->
-                                            <TextBlock Text="{DynamicResource VisibilityHeading}" Style="{StaticResource FieldLabelStyle}" />
-                                            <Border Style="{StaticResource SegmentHostStyle}">
-                                                <UniformGrid x:Name="VisibilityPanel" Columns="2">
-                                                    <RadioButton x:Name="VisibilityKeepRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
-                                                            <TextBlock Text="{DynamicResource VisibilityKeep}" VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </RadioButton>
-                                                    <RadioButton x:Name="VisibilityPublicRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
-                                                            <TextBlock Text="{DynamicResource VisibilityPublic}" VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </RadioButton>
-                                                    <RadioButton x:Name="VisibilityFriendsRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
-                                                            <TextBlock Text="{DynamicResource VisibilityFriends}" VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </RadioButton>
-                                                    <RadioButton x:Name="VisibilityPrivateRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
-                                                            <TextBlock Text="{DynamicResource VisibilityPrivate}" VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </RadioButton>
-                                                </UniformGrid>
-                                            </Border>
-                                            <TextBlock x:Name="VisibilityHintText" Style="{StaticResource HintTextStyle}" Margin="2,8,0,0" />
+                                    <!-- Release scope switches (Update mode only) -->
+                                    <Border Grid.Row="0"
+                                            Background="{StaticResource InputBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12,10"
+                                            Margin="0,0,0,12"
+                                            Visibility="{Binding Visibility, ElementName=WorkshopItemPanel}">
+                                        <StackPanel>
+                                            <CheckBox x:Name="PageOnly"
+                                                      Style="{StaticResource WorkshopSwitch}"
+                                                      Content="{DynamicResource PageOnlyLabel}"
+                                                      Margin="0,0,0,10"
+                                                      Click="PageOnly_Click" />
+                                            <CheckBox x:Name="IncludeDescription"
+                                                      Style="{StaticResource WorkshopSwitch}"
+                                                      Content="{DynamicResource IncludeBody}"
+                                                      Click="Scope_Click" />
                                         </StackPanel>
+                                    </Border>
 
-                                        <!-- Inline Release Results (success / per-language status / retry) -->
-                                        <Border x:Name="ReleaseResultPanel"
-                                                Margin="0,14,0,0"
-                                                Background="{StaticResource InputBrush}"
-                                                BorderBrush="{StaticResource BorderStrongBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="8"
-                                                Padding="12,10"
-                                                Visibility="Collapsed">
-                                            <StackPanel>
-                                                <StackPanel x:Name="ReleaseResultsList" />
-                                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                                    <Button x:Name="ResultOpenWorkshopButton"
-                                                            Style="{StaticResource SecondaryButtonStyle}"
-                                                            MinHeight="30"
-                                                            Padding="10,0"
-                                                            FontSize="12"
-                                                            Visibility="Collapsed"
-                                                            Click="OpenWorkshopButton_Click">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                            <TextBlock Text="{DynamicResource OpenInSteamButton}" VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                    </Button>
-                                                    <Button x:Name="RetryFailedButton"
-                                                            Style="{StaticResource PrimaryButtonStyle}"
-                                                            MinHeight="30"
-                                                            Padding="12,0"
-                                                            FontSize="12"
-                                                            Margin="8,0,0,0"
-                                                            Visibility="Collapsed"
-                                                            Click="RetryFailedButton_Click">
-                                                        <TextBlock Text="{DynamicResource RetryFailed}" VerticalAlignment="Center" />
-                                                    </Button>
-                                                </StackPanel>
-                                            </StackPanel>
+                                    <!-- Structured live plan rows (dedicated scroll area so borders and bottom controls never clip) -->
+                                    <ScrollViewer x:Name="PlanRowsScroll"
+                                                  Grid.Row="1"
+                                                  Style="{StaticResource OuterScrollViewerStyle}"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  Margin="0,0,0,10"
+                                                  Padding="0,0,4,0">
+                                        <StackPanel x:Name="PlanRowsPanel" />
+                                    </ScrollViewer>
+
+                                    <!-- Sticky Visibility 2x2 grid -->
+                                    <StackPanel Grid.Row="2">
+                                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,10" />
+                                        <TextBlock Text="{DynamicResource VisibilityHeading}" Style="{StaticResource FieldLabelStyle}" />
+                                        <Border Style="{StaticResource SegmentHostStyle}">
+                                            <UniformGrid x:Name="VisibilityPanel" Columns="2">
+                                                <RadioButton x:Name="VisibilityKeepRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
+                                                        <TextBlock Text="{DynamicResource VisibilityKeep}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="VisibilityPublicRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
+                                                        <TextBlock Text="{DynamicResource VisibilityPublic}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="VisibilityFriendsRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
+                                                        <TextBlock Text="{DynamicResource VisibilityFriends}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="VisibilityPrivateRadio" GroupName="Visibility" Style="{StaticResource SegmentRadioStyle}" Margin="1" Checked="VisibilityRadio_Checked">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,1,6,0" />
+                                                        <TextBlock Text="{DynamicResource VisibilityPrivate}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </RadioButton>
+                                            </UniformGrid>
                                         </Border>
+                                        <TextBlock x:Name="VisibilityHintText" Style="{StaticResource HintTextStyle}" Margin="2,8,0,0" />
                                     </StackPanel>
-                                </ScrollViewer>
+
+                                    <!-- Inline Release Results (success / per-language status / retry) -->
+                                    <Border x:Name="ReleaseResultPanel"
+                                            Grid.Row="3"
+                                            Margin="0,12,0,0"
+                                            Background="{StaticResource InputBrush}"
+                                            BorderBrush="{StaticResource BorderStrongBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12,10"
+                                            Visibility="Collapsed">
+                                        <StackPanel>
+                                            <StackPanel x:Name="ReleaseResultsList" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button x:Name="ResultOpenWorkshopButton"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        MinHeight="30"
+                                                        Padding="10,0"
+                                                        FontSize="12"
+                                                        Visibility="Collapsed"
+                                                        Click="OpenWorkshopButton_Click">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock Text="{DynamicResource OpenInSteamButton}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button x:Name="RetryFailedButton"
+                                                        Style="{StaticResource PrimaryButtonStyle}"
+                                                        MinHeight="30"
+                                                        Padding="12,0"
+                                                        FontSize="12"
+                                                        Margin="8,0,0,0"
+                                                        Visibility="Collapsed"
+                                                        Click="RetryFailedButton_Click">
+                                                    <TextBlock Text="{DynamicResource RetryFailed}" VerticalAlignment="Center" />
+                                                </Button>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
 
                                 <!-- Inline Review / Confirmation Panel with sticky bottom buttons -->
                                 <Grid x:Name="ReviewPanel" Visibility="Collapsed">
@@ -1008,85 +1143,181 @@
                     </Border>
 
                     <!-- ==================== Welcome / Project Picker Overlay -->
-                    <Border x:Name="Welcome" Grid.RowSpan="3" Grid.ColumnSpan="2" Background="{StaticResource WindowBrush}" Panel.ZIndex="4">
-                        <ScrollViewer Style="{StaticResource OuterScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
-                            <StackPanel MaxWidth="820" Margin="24,36,24,28" HorizontalAlignment="Stretch">
-                                <TextBlock Text="WORKSHOP STUDIO" Style="{StaticResource EyebrowTextStyle}" Margin="2,0,0,6" />
-                                <TextBlock Text="{DynamicResource ChooseProject}" FontSize="30" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
-                                <TextBlock Text="{DynamicResource WelcomeSubtitle}" Style="{StaticResource HintTextStyle}" FontSize="13.5" Margin="0,8,0,26" />
+                    <Border x:Name="Welcome" Grid.RowSpan="3" Grid.ColumnSpan="2" Margin="-24,-16,-24,0" Background="{StaticResource WindowBrush}" Panel.ZIndex="4">
+                        <Grid ClipToBounds="True">
+                            <Ellipse Width="980" Height="480" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-300,0,0" IsHitTestVisible="False">
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush>
+                                        <GradientStop Offset="0" Color="#1ED8B878" />
+                                        <GradientStop Offset="1" Color="#00D8B878" />
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Grid MaxWidth="900" Margin="40,28,40,0" HorizontalAlignment="Stretch">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
 
-                                <UniformGrid Columns="2">
-                                    <Button Style="{StaticResource WelcomeActionCardStyle}" Margin="0,0,8,0" Click="BrowseButton_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="44" Height="44" CornerRadius="9" Background="{StaticResource GoldDimBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Top">
-                                                <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <StackPanel Grid.Row="0">
+                                    <StackPanel Orientation="Horizontal" Margin="2,0,0,6">
+                                        <Border Width="7" Height="7" Background="{StaticResource GoldDarkBrush}" RenderTransformOrigin="0.5,0.5" VerticalAlignment="Center" Margin="0,0,10,0">
+                                            <Border.RenderTransform>
+                                                <RotateTransform Angle="45" />
+                                            </Border.RenderTransform>
+                                        </Border>
+                                        <TextBlock Text="WORKSHOP STUDIO" Style="{StaticResource EyebrowTextStyle}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{DynamicResource ChooseProject}" FontSize="30" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
+                                    <TextBlock Text="{DynamicResource WelcomeSubtitle}" Style="{StaticResource HintTextStyle}" FontSize="13" Margin="0,6,0,0" />
+
+                                    <!-- Ornamental rule -->
+                                    <Grid Margin="0,16,0,18" IsHitTestVisible="False">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Width="14" Height="14" VerticalAlignment="Center">
+                                            <Border Width="9" Height="9" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                                <Border.RenderTransform>
+                                                    <RotateTransform Angle="45" />
+                                                </Border.RenderTransform>
                                             </Border>
-                                            <StackPanel Grid.Column="1" Margin="14,0,10,0">
-                                                <TextBlock Text="{DynamicResource FolderLabel}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
-                                                <TextBlock Text="{DynamicResource WelcomeFolderSub}" Style="{StaticResource HintTextStyle}" Margin="0,5,0,0" />
-                                            </StackPanel>
-                                            <TextBlock Grid.Column="2" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource TextFaintBrush}" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Button>
-
-                                    <Button Style="{StaticResource WelcomeActionCardStyle}" Margin="8,0,0,0" Click="OpenLink_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="44" Height="44" CornerRadius="9" Background="{StaticResource GoldDimBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Top">
-                                                <TextBlock Text="&#xE71B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Width="3" Height="3" Background="{StaticResource GoldBrush}" RenderTransformOrigin="0.5,0.5">
+                                                <Border.RenderTransform>
+                                                    <RotateTransform Angle="45" />
+                                                </Border.RenderTransform>
                                             </Border>
-                                            <StackPanel Grid.Column="1" Margin="14,0,10,0">
-                                                <TextBlock Text="{DynamicResource WorkshopIdLabelUpdate}" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
-                                                <TextBlock Text="{DynamicResource WelcomeLinkSub}" Style="{StaticResource HintTextStyle}" Margin="0,5,0,0" />
-                                            </StackPanel>
-                                            <TextBlock Grid.Column="2" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource TextFaintBrush}" VerticalAlignment="Center" />
                                         </Grid>
-                                    </Button>
-                                </UniformGrid>
+                                        <Border Grid.Column="1" Height="1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                    <GradientStop Offset="0" Color="#88D8B878" />
+                                                    <GradientStop Offset="1" Color="#00D8B878" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>
+                                    </Grid>
 
-                                <DockPanel Margin="2,34,2,12">
+                                    <UniformGrid Columns="2">
+                                        <Button Style="{StaticResource WelcomeActionCardStyle}" Margin="0,0,8,0" Click="BrowseButton_Click">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="44" Height="44" CornerRadius="10" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Top">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                            <GradientStop Offset="0" Color="#33D8B878" />
+                                                            <GradientStop Offset="1" Color="#0FD8B878" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Foreground="{StaticResource GoldLightBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="14,0,10,0">
+                                                    <TextBlock Text="{DynamicResource FolderLabel}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
+                                                    <TextBlock Text="{DynamicResource WelcomeFolderSub}" Style="{StaticResource HintTextStyle}" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource GoldDarkBrush}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+
+                                        <Button Style="{StaticResource WelcomeActionCardStyle}" Margin="8,0,0,0" Click="OpenLink_Click">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="44" Height="44" CornerRadius="10" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Top">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                            <GradientStop Offset="0" Color="#33D8B878" />
+                                                            <GradientStop Offset="1" Color="#0FD8B878" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                    <TextBlock Text="&#xE71B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Foreground="{StaticResource GoldLightBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="14,0,10,0">
+                                                    <TextBlock Text="{DynamicResource WorkshopIdLabelUpdate}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
+                                                    <TextBlock Text="{DynamicResource WelcomeLinkSub}" Style="{StaticResource HintTextStyle}" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource GoldDarkBrush}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                    </UniformGrid>
+                                </StackPanel>
+
+                                <DockPanel Grid.Row="1" Margin="2,24,2,8">
                                     <TextBlock DockPanel.Dock="Right" Text="RECENT" Style="{StaticResource EyebrowTextStyle}" />
-                                    <TextBlock Text="{DynamicResource RecentHeading}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
+                                    <TextBlock Text="{DynamicResource RecentHeading}" FontSize="16.5" FontWeight="SemiBold" Foreground="{StaticResource GoldLightBrush}" />
                                 </DockPanel>
 
-                                <Border Background="{StaticResource SurfaceBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="10"
-                                        Padding="6">
-                                    <Grid>
+                                <!-- Dedicated scroll region for recent project cards only -->
+                                <ScrollViewer Grid.Row="2"
+                                              Style="{StaticResource OuterScrollViewerStyle}"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              Margin="-6,0,-10,0"
+                                              Padding="0,0,4,0">
+                                    <Grid Margin="0,0,0,14">
                                         <ItemsControl ItemsSource="{Binding ItemsSource, ElementName=RecentItemsControl}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="3" VerticalAlignment="Top" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Button Style="{StaticResource ListRowButtonStyle}" Margin="0,1" Click="RecentItem_Click" Tag="{Binding}" ToolTip="{Binding FolderPath}">
+                                                    <Button Margin="5" Click="RecentItem_Click" Tag="{Binding}" ToolTip="{Binding FolderPath}">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource RecentCardStyle}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Exists}" Value="False">
+                                                                        <Setter Property="Opacity" Value="0.55" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
                                                         <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="Auto" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <StackPanel>
-                                                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
-                                                                <TextBlock Text="{Binding FolderPath}" FontSize="11.5" Foreground="{StaticResource TextFaintBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
-                                                            </StackPanel>
-                                                            <Border Grid.Column="1"
-                                                                    VerticalAlignment="Center"
-                                                                    Margin="14,0,8,0"
-                                                                    Padding="9,3"
-                                                                    CornerRadius="10"
-                                                                    Background="{StaticResource InputBrush}"
-                                                                    BorderBrush="{StaticResource BorderBrush}"
-                                                                    BorderThickness="1">
-                                                                <TextBlock Text="{Binding Subtitle}" FontSize="11.5">
+                                                            <Grid.RowDefinitions>
+                                                                <RowDefinition Height="96" />
+                                                                <RowDefinition Height="Auto" />
+                                                            </Grid.RowDefinitions>
+
+                                                            <!-- Cover -->
+                                                            <Border Margin="1,1,1,0" CornerRadius="9,9,0,0" Background="#151513">
+                                                                <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                    <Border Width="20" Height="20" BorderBrush="{StaticResource GoldDarkBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                                                        <Border.RenderTransform>
+                                                                            <RotateTransform Angle="45" />
+                                                                        </Border.RenderTransform>
+                                                                    </Border>
+                                                                    <TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <Border Margin="1,1,1,0" CornerRadius="9,9,0,0">
+                                                                <Border.Background>
+                                                                    <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                                                </Border.Background>
+                                                            </Border>
+                                                            <Border Margin="1,1,1,0" CornerRadius="9,9,0,0" IsHitTestVisible="False">
+                                                                <Border.Background>
+                                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                        <GradientStop Offset="0" Color="#33131312" />
+                                                                        <GradientStop Offset="0.45" Color="#00131312" />
+                                                                        <GradientStop Offset="1" Color="#D91E1D1A" />
+                                                                    </LinearGradientBrush>
+                                                                </Border.Background>
+                                                            </Border>
+                                                            <Border Height="1" VerticalAlignment="Bottom" Margin="1,0" Background="{StaticResource GoldRuleCenterBrush}" Opacity="0.7" />
+
+                                                            <!-- Status badge -->
+                                                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Padding="7,1,8,2" CornerRadius="9" Background="#E0131312" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1">
+                                                                <TextBlock Text="{Binding Subtitle}" FontSize="10.5">
                                                                     <TextBlock.Style>
                                                                         <Style TargetType="TextBlock">
                                                                             <Setter Property="Foreground" Value="{StaticResource TextGoldBrush}" />
@@ -1102,9 +1333,14 @@
                                                                     </TextBlock.Style>
                                                                 </TextBlock>
                                                             </Border>
-                                                            <Button Grid.Column="2"
-                                                                    Tag="{Binding}"
-                                                                    VerticalAlignment="Center"
+
+                                                            <Button Tag="{Binding}"
+                                                                    HorizontalAlignment="Right"
+                                                                    VerticalAlignment="Top"
+                                                                    Margin="6"
+                                                                    Width="22" Height="22"
+                                                                    Background="#E0131312"
+                                                                    Foreground="{StaticResource GoldLightBrush}"
                                                                     ToolTip="{DynamicResource RecentRemoveTooltip}"
                                                                     Click="RecentRemove_Click">
                                                                 <Button.Style>
@@ -1118,19 +1354,34 @@
                                                                     </Style>
                                                                 </Button.Style>
                                                             </Button>
+
+                                                            <!-- Caption -->
+                                                            <StackPanel Grid.Row="1" Margin="12,8,12,9">
+                                                                <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                                <DockPanel Margin="0,3,0,0">
+                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding LastUsedText}" FontSize="10.5" Foreground="{StaticResource TextFaintBrush}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{StaticResource GoldDarkBrush}" VerticalAlignment="Center" Margin="0,1,5,0" />
+                                                                    <TextBlock Text="{Binding FolderName}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                                </DockPanel>
+                                                            </StackPanel>
                                                         </Grid>
                                                     </Button>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <StackPanel Visibility="{Binding Visibility, ElementName=RecentEmptyPanel}" Margin="20,28" HorizontalAlignment="Center">
-                                            <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="24" Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" />
-                                            <TextBlock Text="{DynamicResource RecentEmpty}" Style="{StaticResource HintTextStyle}" TextAlignment="Center" Margin="0,10,0,0" />
-                                        </StackPanel>
+                                        <Border Visibility="{Binding Visibility, ElementName=RecentEmptyPanel}" Margin="5" CornerRadius="10" Padding="20,24" VerticalAlignment="Top" Background="{StaticResource SurfaceBrush}">
+                                            <Grid>
+                                                <Rectangle RadiusX="10" RadiusY="10" Margin="-20,-24" Stroke="{StaticResource BorderBrush}" StrokeDashArray="5,4" StrokeThickness="1" IsHitTestVisible="False" />
+                                                <StackPanel HorizontalAlignment="Center">
+                                                    <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="24" Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" />
+                                                    <TextBlock Text="{DynamicResource RecentEmpty}" Style="{StaticResource HintTextStyle}" TextAlignment="Center" Margin="0,10,0,0" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
                                     </Grid>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
+                                </ScrollViewer>
+                            </Grid>
+                        </Grid>
                     </Border>
                 </Grid>
 

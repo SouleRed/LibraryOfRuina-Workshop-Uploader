@@ -5,8 +5,8 @@
 ## 主要功能
 
 - **上传与更新工坊模组**：支持新建创意工坊物品，或通过 Workshop ID / 完整工坊链接更新已有模组。
-- **五语种工坊同步发布**：支持同步管理与发布简体中文（`schinese`）、繁體中文（`tchinese`）、English（`english`）、日本語（`japanese`）和 한국어（`koreana`）五套标题与描述；更新单语种时自动保护另一项字段不被 Steam 清空。
-- **远端信息拉取与项目记忆隔离**：可直接从 Steam 拉取已有模组的标题、标签、描述、可见性与预览图，并按项目独立记忆上次使用的目录、工坊 ID 与配置。
+- **五语种工坊同步发布**：支持同步管理与发布简体中文（`schinese`）、繁體中文（`tchinese`）、English（`english`）、日本語（`japanese`）和 한국어（`koreana`）五套标题与描述；内置 BBCode 快捷格式工具栏与实时预览，更新单语种时自动保护另一项字段不被 Steam 清空；更新说明（ChangeLog）全语种共享，提交成功后自动清空防重复发布。
+- **远端信息拉取与项目记忆隔离**：可直接从 Steam 拉取已有模组的标题、标签、描述、可见性与预览图；欢迎页以封面卡片展示最近项目并按项目独立记忆目录、工坊 ID 与配置；本地配置文件异常时自动备份 `.bak` 防止历史丢失。
 - **便捷的目录与预览图导入**：支持现代资源管理器文件夹选择弹窗、路径粘贴与直接拖放模组目录或预览图；内置等比缩放适配小屏窗口。
 - **CLI / JSON 自动化接口**：支持命令行与纯 JSON 输出，方便脚本或 AI 工具检查、拉取、配置并发布模组；原生诊断日志自动隔离至 `stderr`，保证 `stdout` 输出纯净。
 - **界面多语言与单文件运行**：界面支持简体中文、English、日本語、한국어即时切换；Release 构建为单个 Windows x64 可执行文件，自动检测 .NET Framework 4.8。
@@ -58,12 +58,14 @@
 | --- | --- |
 | `guide` / `help` | 输出内置命令行与 AI 调用指南 |
 | `schema` | 输出各命令的 JSON Schema 定义 |
-| `list` | 列出已记忆的本地模组项目 |
+| `list` | 列出已记忆的本地模组项目（支持 `--brief` 省略长文案内容） |
 | `inspect` | 检查本地模组目录与 `StageModInfo.xml` 元数据 |
 | `fetch` | 从 Steam 创意工坊拉取指定物品的远端信息 |
-| `configure` | 更新项目的本地配置、多语种文案或目标工坊 ID |
+| `configure` | 更新项目的本地配置、多语种文案、顶层共享 `changeLog` 或目标工坊 ID |
 | `open` | 直接在图形界面中打开指定模组目录 |
-| `publish` | 执行创意工坊上传或更新（支持 `--out <file>` 写入结果 JSON） |
+| `publish` | 执行创意工坊上传或更新（支持 `--dry-run`、`--confirm`、`--page-only` / `--no-page-only`、`--include-description` / `--no-include-description`、`--change-log <text>` / `--no-change-log`、`--visibility` 与 `--out <file>`） |
+
+> **提示**：更新说明（`changeLog`）为全语种共享的顶层字段（留空即不提交；`copies[].changeLog` 仅保留旧输入兼容）。通过 `--change-log` 或 `--no-change-log` 临时覆盖时，不会修改或清空项目已保存的草稿。
 
 ## 从源码编译
 

@@ -102,6 +102,13 @@ public partial class MainWindow : Window
         RefreshRecentList();
         SetStatus("Ready", StatusTone.Neutral);
 
+        if (_settingsService.RecoveredBackupPath is { } settingsBackup)
+        {
+            string message = LocalizationService.Format("SettingsRecovered", settingsBackup);
+            SetStatusText(message, StatusTone.Warning);
+            AddLog(message);
+        }
+
         SourceInitialized += MainWindow_SourceInitialized;
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -123,8 +130,10 @@ public partial class MainWindow : Window
         Error
     }
 
-    private sealed class RecentProjectView
+    private sealed class RecentProjectView : INotifyPropertyChanged
     {
+        private ImageSource? _thumbnail;
+
         public RecentProjectView(RecentProject model, string title, string subtitle, string folderPath, bool isPublished, bool exists, bool isCurrent)
         {
             Model = model;
@@ -134,15 +143,33 @@ public partial class MainWindow : Window
             IsPublished = isPublished;
             Exists = exists;
             IsCurrent = isCurrent;
+            FolderName = Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            LastUsedText = model.LastUsed > DateTime.MinValue ? model.LastUsed.ToLocalTime().ToString("yyyy-MM-dd") : string.Empty;
         }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public RecentProject Model { get; }
         public string Title { get; }
         public string Subtitle { get; }
         public string FolderPath { get; }
+        public string FolderName { get; }
+        public string LastUsedText { get; }
         public bool IsPublished { get; }
         public bool Exists { get; }
         public bool IsCurrent { get; }
+
+        public ImageSource? Thumbnail
+        {
+            get => _thumbnail;
+            set
+            {
+                if (ReferenceEquals(_thumbnail, value))
+                    return;
+                _thumbnail = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumbnail)));
+            }
+        }
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -598,6 +625,7 @@ public partial class MainWindow : Window
         LanguageButton.IsEnabled = enabled;
         TitleTextBox.IsEnabled = enabled;
         TagEditorBorder.IsEnabled = enabled;
+        BbToolbar.IsEnabled = enabled;
         DescriptionTextBox.IsEnabled = enabled;
         ChangeLogTextBox.IsEnabled = enabled;
         PreviewDropZone.IsEnabled = enabled;
@@ -850,11 +878,11 @@ public partial class MainWindow : Window
 
         List<LocalizedCopy> copies = ContentLanguages
             .Where(lang => _drafts.TryGetValue(lang, out var d)
-                && (!string.IsNullOrEmpty(d.Title) || !string.IsNullOrEmpty(d.Body) || !string.IsNullOrEmpty(d.Note)))
+                && (!string.IsNullOrEmpty(d.Title) || !string.IsNullOrEmpty(d.Body)))
             .Select(lang =>
             {
                 var d = _drafts[lang];
-                return new LocalizedCopy { Language = lang, Title = d.Title, Description = d.Body, ChangeLog = d.Note };
+                return new LocalizedCopy { Language = lang, Title = d.Title, Description = d.Body };
             })
             .ToList();
 
@@ -866,6 +894,7 @@ public partial class MainWindow : Window
             FolderPath = fullPath,
             WorkshopId = effectiveId,
             Title = effectiveTitle,
+            ReleaseNote = ChangeLogTextBox.Text,
             PreviewPath = effectiveId == 0 ? _previewPath : string.Empty,
             PreviewImageUrl = _onlineSnapshot?.PreviewImageUrl ?? existing?.PreviewImageUrl ?? string.Empty,
             LastContentLanguage = _contentLanguage,
@@ -909,7 +938,7 @@ public partial class MainWindow : Window
                 ? Path.GetFileName(project.FolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
                 : project.Title;
 
-            _recentItems.Add(new RecentProjectView(
+            RecentProjectView view = new(
                 project,
                 title,
                 subtitle,
@@ -917,10 +946,87 @@ public partial class MainWindow : Window
                 published,
                 exists,
                 !string.IsNullOrWhiteSpace(_selectedFolder)
-                    && string.Equals(_selectedFolder, project.FolderPath, StringComparison.OrdinalIgnoreCase)));
+                    && string.Equals(_selectedFolder, project.FolderPath, StringComparison.OrdinalIgnoreCase));
+            _recentItems.Add(view);
+            LoadRecentThumbnail(view);
         }
 
         RecentEmptyPanel.Visibility = _recentItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // Decoded cover thumbnails keyed by source (and mtime for local files), with in-flight deduplication.
+    private static readonly Dictionary<string, ImageSource> RecentThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Task<ImageSource>> RecentThumbnailInFlight = new(StringComparer.OrdinalIgnoreCase);
+
+    private async void LoadRecentThumbnail(RecentProjectView view)
+    {
+        RecentProject project = view.Model;
+        try
+        {
+            string? localCover = await Task.Run(() => FindLocalCover(project));
+            string? key = localCover is not null
+                ? $"{localCover}|{File.GetLastWriteTimeUtc(localCover).Ticks}"
+                : (string.IsNullOrWhiteSpace(project.PreviewImageUrl) ? null : project.PreviewImageUrl);
+            if (key is null)
+                return;
+
+            if (RecentThumbnailCache.TryGetValue(key, out ImageSource? cached))
+            {
+                view.Thumbnail = cached;
+                return;
+            }
+
+            if (!RecentThumbnailInFlight.TryGetValue(key, out Task<ImageSource>? loadTask))
+            {
+                loadTask = LoadThumbnailCoreAsync(localCover, project.PreviewImageUrl);
+                RecentThumbnailInFlight[key] = loadTask;
+            }
+
+            ImageSource image;
+            try
+            {
+                image = await loadTask;
+            }
+            finally
+            {
+                RecentThumbnailInFlight.Remove(key);
+            }
+
+            RecentThumbnailCache[key] = image;
+            view.Thumbnail = image;
+        }
+        catch
+        {
+            // Thumbnails are decorative; a missing or unreachable cover simply keeps the placeholder.
+        }
+    }
+
+    private static async Task<ImageSource> LoadThumbnailCoreAsync(string? localCover, string previewUrl)
+    {
+        byte[] data = localCover is not null
+            ? await Task.Run(() => File.ReadAllBytes(localCover))
+            : await PreviewHttpClient.GetByteArrayAsync(previewUrl);
+        return await Task.Run(() => DecodeThumbnail(data, 420));
+    }
+
+    private static string? FindLocalCover(RecentProject project)
+    {
+        if (!string.IsNullOrWhiteSpace(project.PreviewPath) && File.Exists(project.PreviewPath))
+            return project.PreviewPath;
+        return ModMetadataReader.FindCoverImage(project.FolderPath);
+    }
+
+    private static ImageSource DecodeThumbnail(byte[] data, int decodeWidth)
+    {
+        using MemoryStream stream = new(data);
+        System.Windows.Media.Imaging.BitmapImage bitmap = new();
+        bitmap.BeginInit();
+        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        bitmap.DecodePixelWidth = decodeWidth;
+        bitmap.StreamSource = stream;
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private async void RecentItem_Click(object sender, RoutedEventArgs e)

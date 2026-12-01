@@ -147,7 +147,6 @@ public partial class MainWindow
             primaryLanguage = HasLanguageTextChanges(itemId, _contentLanguage)
                 ? _contentLanguage
                 : ContentLanguages.FirstOrDefault(lang => HasLanguageTextChanges(itemId, lang))
-                    ?? ContentLanguages.FirstOrDefault(lang => _drafts.TryGetValue(lang, out var d) && !string.IsNullOrWhiteSpace(d.Note))
                     ?? _contentLanguage;
         }
 
@@ -173,34 +172,11 @@ public partial class MainWindow
         }
         else
         {
-            bool titleChanged = !string.IsNullOrWhiteSpace(trimmedTitle)
-                && (!baseline.HasValue || !string.Equals(trimmedTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal));
-            bool includeBody = IncludeDescription.IsChecked == true;
-            bool bodyChanged = includeBody
-                && ((baseline.HasValue && !string.Equals(description, baseline.Value.Body, StringComparison.Ordinal))
-                    || (!baseline.HasValue && !string.IsNullOrEmpty(description)));
+            var diff = WorkshopLanguages.DiffLocalizedUpdate(trimmedTitle, description, baseline, IncludeDescription.IsChecked == true);
+            requestTitle = diff.SubmitTitle;
+            requestDescription = diff.SubmitBody;
 
-            if (titleChanged || bodyChanged)
-            {
-                // Steam's localized UGC update wipes the omitted half when only Title or only Description is sent.
-                // Always pair both fields from the draft / online baseline whenever either text field changes.
-                string? fallbackTitle = baseline.HasValue && !string.IsNullOrWhiteSpace(baseline.Value.Title)
-                    ? baseline.Value.Title.Trim()
-                    : !string.IsNullOrWhiteSpace(trimmedTitle) ? trimmedTitle : null;
-                string? fallbackBody = baseline.HasValue
-                    ? baseline.Value.Body
-                    : !string.IsNullOrEmpty(description) ? description : null;
-
-                requestTitle = titleChanged ? trimmedTitle : fallbackTitle;
-                requestDescription = bodyChanged ? description : fallbackBody;
-            }
-            else
-            {
-                requestTitle = null;
-                requestDescription = null;
-            }
-
-            requestTags = (_onlineSnapshot is not null && TagsEqual(tags, _onlineSnapshot.Tags))
+            requestTags = (_onlineSnapshot is not null && WorkshopLanguages.TagsEqual(tags, _onlineSnapshot.Tags))
                 || (_onlineSnapshot is null && tags.Length == 0)
                     ? null
                     : tags;
@@ -648,11 +624,10 @@ public partial class MainWindow
             var metadata = results.First(entry => entry.Language == _contentLanguage).Item;
             SaveCurrentDraft();
 
-            // Directly sync all 5 languages from Steam Workshop while keeping any unsaved release notes.
+            // Directly sync all 5 languages from Steam Workshop; the shared release note box is left untouched.
             foreach (var (language, item) in results)
             {
-                _drafts.TryGetValue(language, out var draft);
-                _drafts[language] = (item.Title, item.Description, draft.Note ?? string.Empty);
+                _drafts[language] = (item.Title, item.Description);
                 _baselines[(itemId, language)] = (item.Title, item.Description);
             }
 
@@ -660,6 +635,7 @@ public partial class MainWindow
             _suppressUiEvents = true;
             WorkshopIdTextBox.Text = metadata.Url;
             SetTags(metadata.Tags);
+            IncludeDescription.IsChecked = true;
             DisplayDraft();
             _suppressUiEvents = false;
 
@@ -675,6 +651,7 @@ public partial class MainWindow
             RefreshOnlineInfoBanner();
             RefreshPreviewInfo();
             ResetUploadProgress();
+            QueuePlan();
             SetStatus("WorkshopInfoFetchedStatus", StatusTone.Success);
             AddLog(LocalizationService.Format("WorkshopInfoFetched", metadata.Title));
         }
@@ -732,8 +709,8 @@ public partial class MainWindow
 
             PreviewImage.Source = bitmap;
             PreviewPlaceholder.Visibility = Visibility.Collapsed;
-            OnlinePreviewBadge.Visibility = Visibility.Visible;
             ClearPreviewButton.Visibility = Visibility.Collapsed;
+            RefreshPreviewInfo();
         }
         catch
         {

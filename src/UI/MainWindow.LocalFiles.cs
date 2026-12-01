@@ -166,7 +166,8 @@ public partial class MainWindow
     {
         _drafts.Clear();
         foreach (LocalizedCopy copy in project.Copies)
-            _drafts[copy.Language] = (copy.Title, copy.Description, copy.ChangeLog);
+            _drafts[copy.Language] = (copy.Title, copy.Description);
+        ChangeLogTextBox.Text = project.ReleaseNote;
 
         SetTags(project.Tags);
         PageOnly.IsChecked = project.PageOnly;
@@ -177,13 +178,6 @@ public partial class MainWindow
         SyncVisibilityRadios();
         RefreshVisibilityControls();
         SelectContentLanguage(project.LastContentLanguage);
-    }
-
-    private static bool TagsEqual(IReadOnlyList<string> first, IReadOnlyList<string> second)
-    {
-        HashSet<string> left = new(first, StringComparer.OrdinalIgnoreCase);
-        HashSet<string> right = new(second, StringComparer.OrdinalIgnoreCase);
-        return left.SetEquals(right);
     }
 
     private void RefreshFolderInfoBanner()
@@ -231,7 +225,6 @@ public partial class MainWindow
         _previewPath = Path.GetFullPath(path);
         _previewBytes = new FileInfo(_previewPath).Length;
         _previewOversized = _previewBytes >= UploadRequestValidator.PreviewMaxBytes;
-        OnlinePreviewBadge.Visibility = Visibility.Collapsed;
 
         LoadLocalPreview(_previewPath);
         RefreshPreviewInfo();
@@ -272,7 +265,6 @@ public partial class MainWindow
     {
         PreviewImage.Source = null;
         PreviewPlaceholder.Visibility = Visibility.Visible;
-        OnlinePreviewBadge.Visibility = Visibility.Collapsed;
     }
 
     private void LoadLocalPreview(string path)
@@ -311,27 +303,17 @@ public partial class MainWindow
         if (!string.IsNullOrWhiteSpace(_previewPath))
         {
             string size = FormatBytes(_previewBytes);
-            PreviewInfoText.Text = _previewOversized
+            PreviewDropZone.ToolTip = _previewOversized
                 ? LocalizationService.Format("PreviewTooLargeInfoFormat", _previewWidth, _previewHeight, size)
                 : LocalizationService.Format("PreviewInfoFormat", _previewWidth, _previewHeight, size);
-            PreviewInfoText.Foreground = (Brush)FindResource(_previewOversized ? "DangerBrush" : "SuccessBrush");
             PreviewDropZone.BorderBrush = (Brush)FindResource(_previewOversized ? "DangerBrush" : "BorderStrongBrush");
             return;
         }
 
-        PreviewDropZone.BorderBrush = (Brush)FindResource("BorderBrush");
-        if (_mode == UploadMode.Update)
-        {
-            PreviewInfoText.Text = _onlineSnapshot is not null
-                ? LocalizationService.Get("PreviewOnlineInfo")
-                : LocalizationService.Get("PreviewOptionalHint");
-            PreviewInfoText.Foreground = (Brush)FindResource("TextMutedBrush");
-        }
-        else
-        {
-            PreviewInfoText.Text = LocalizationService.Get("PreviewCreateHint");
-            PreviewInfoText.Foreground = (Brush)FindResource("TextFaintBrush");
-        }
+        PreviewDropZone.BorderBrush = (Brush)FindResource("BorderStrongBrush");
+        PreviewDropZone.ToolTip = _mode == UploadMode.Update
+            ? LocalizationService.Get(_onlineSnapshot is not null ? "PreviewOnlineInfo" : "PreviewOptionalHint")
+            : LocalizationService.Get("PreviewCreateHint");
     }
 
     private async void BrowseButton_Click(object sender, RoutedEventArgs e)

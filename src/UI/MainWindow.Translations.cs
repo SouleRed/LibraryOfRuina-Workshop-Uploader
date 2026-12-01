@@ -11,9 +11,9 @@ namespace SteamworkUploader;
 
 public partial class MainWindow
 {
-    private static readonly string[] ContentLanguages = { "schinese", "tchinese", "english", "japanese", "koreana" };
+    private static readonly string[] ContentLanguages = WorkshopLanguages.All;
     private string _contentLanguage = "english";
-    private readonly Dictionary<string, (string Title, string Body, string Note)> _drafts = new();
+    private readonly Dictionary<string, (string Title, string Body)> _drafts = new();
     private readonly Dictionary<(ulong Id, string Language), (string Title, string Body)> _baselines = new();
 
     private static string DefaultContentLanguage() => LocalizationService.CurrentLanguage switch
@@ -39,7 +39,7 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => AnimateLanguage(animate: false)));
     }
 
-    private void SaveCurrentDraft() => _drafts[_contentLanguage] = (TitleTextBox.Text.Trim(), DescriptionTextBox.Text, ChangeLogTextBox.Text);
+    private void SaveCurrentDraft() => _drafts[_contentLanguage] = (TitleTextBox.Text.Trim(), DescriptionTextBox.Text);
 
     private (string Title, string Body)? Baseline(ulong id, string language) =>
         _baselines.TryGetValue((id, language), out var value) ? value : null;
@@ -59,26 +59,25 @@ public partial class MainWindow
         if (!_drafts.TryGetValue(language, out var draft))
             return false;
 
-        bool includeBody = _mode == UploadMode.Create || IncludeDescription.IsChecked == true;
-        var baseline = Baseline(itemId, language);
-        bool titleChanged = draft.Title.Length > 0 && !string.Equals(draft.Title, baseline?.Title.Trim(), StringComparison.Ordinal);
-        bool bodyChanged = includeBody && !string.Equals(draft.Body, baseline?.Body ?? string.Empty, StringComparison.Ordinal);
-        return titleChanged || bodyChanged;
+        var diff = WorkshopLanguages.DiffLocalizedUpdate(
+            draft.Title,
+            draft.Body,
+            Baseline(itemId, language),
+            _mode == UploadMode.Create || IncludeDescription.IsChecked == true);
+        return diff.TitleChanged || diff.BodyChanged;
     }
 
     private void ContentLanguage_Checked(object sender, RoutedEventArgs e)
     {
         if (sender is not RadioButton { Tag: string language } || language == _contentLanguage || TitleTextBox == null) return;
-        _positions[_contentLanguage] = (TitleTextBox.CaretIndex, DescriptionTextBox.CaretIndex, DescriptionTextBox.VerticalOffset, ChangeLogTextBox.CaretIndex, ChangeLogTextBox.VerticalOffset);
+        _positions[_contentLanguage] = (TitleTextBox.CaretIndex, DescriptionTextBox.CaretIndex, DescriptionTextBox.VerticalOffset);
         SaveCurrentDraft();
         _contentLanguage = language;
         DisplayDraft();
         _positions.TryGetValue(language, out var position);
         TitleTextBox.CaretIndex = Math.Min(position.Title, TitleTextBox.Text.Length);
         DescriptionTextBox.CaretIndex = Math.Min(position.Body, DescriptionTextBox.Text.Length);
-        ChangeLogTextBox.CaretIndex = Math.Min(position.Note, ChangeLogTextBox.Text.Length);
         DescriptionTextBox.ScrollToVerticalOffset(position.BodyOffset);
-        ChangeLogTextBox.ScrollToVerticalOffset(position.NoteOffset);
         AnimateLanguage();
         QueuePlan();
     }
@@ -88,28 +87,13 @@ public partial class MainWindow
         _drafts.TryGetValue(_contentLanguage, out var draft);
         TitleTextBox.Text = draft.Title ?? "";
         DescriptionTextBox.Text = draft.Body ?? "";
-        ChangeLogTextBox.Text = draft.Note ?? "";
         RefreshCounters();
     }
 
-    private string BuildReleaseNote()
-    {
-        var notes = _drafts.Where(entry => !string.IsNullOrWhiteSpace(entry.Value.Note))
-            .OrderBy(entry => Array.IndexOf(ContentLanguages, entry.Key))
-            .ToList();
-        if (notes.Count == 1) return notes[0].Value.Note.Trim();
-        return string.Join("\n\n", notes.Select(entry => LanguageName(entry.Key) + "\n" + entry.Value.Note.Trim()));
-    }
+    // The change note is release-wide (Steam keeps one per update); blank means none is submitted.
+    private string BuildReleaseNote() => ChangeLogTextBox.Text.Trim();
 
-    private void ClearPublishedNotes()
-    {
-        foreach (string language in _drafts.Keys.ToArray())
-        {
-            var draft = _drafts[language];
-            _drafts[language] = (draft.Title, draft.Body, "");
-        }
-        ChangeLogTextBox.Clear();
-    }
+    private void ClearPublishedNotes() => ChangeLogTextBox.Clear();
 
     private IEnumerable<UploadRequest> TranslationUpdates(UploadRequest primary)
     {
@@ -117,30 +101,11 @@ public partial class MainWindow
         foreach (string language in ContentLanguages)
         {
             if (language == primary.Language || !_drafts.TryGetValue(language, out var draft)) continue;
-            var baseline = Baseline(primary.WorkshopItemId, language);
-            string draftTitle = draft.Title.Trim();
-            string draftBody = draft.Body;
-
-            bool titleChanged = draftTitle.Length > 0 && (!baseline.HasValue || !string.Equals(draftTitle, baseline.Value.Title.Trim(), StringComparison.Ordinal));
-            bool bodyChanged = includeBody && ((baseline.HasValue && !string.Equals(draftBody, baseline.Value.Body, StringComparison.Ordinal))
-                || (!baseline.HasValue && draftBody.Length > 0));
-
-            if (!titleChanged && !bodyChanged)
+            var diff = WorkshopLanguages.DiffLocalizedUpdate(draft.Title, draft.Body, Baseline(primary.WorkshopItemId, language), includeBody);
+            if (!diff.TitleChanged && !diff.BodyChanged)
                 continue;
 
-            // Steam's localized UGC update clears the omitted field when only Title or only Description is submitted.
-            string? title = titleChanged
-                ? draftTitle
-                : baseline.HasValue && !string.IsNullOrWhiteSpace(baseline.Value.Title)
-                    ? baseline.Value.Title.Trim()
-                    : draftTitle.Length > 0 ? draftTitle : null;
-            string? body = bodyChanged
-                ? draftBody
-                : baseline.HasValue
-                    ? baseline.Value.Body
-                    : draftBody.Length > 0 ? draftBody : null;
-
-            yield return new UploadRequest(UploadMode.Update, primary.WorkshopItemId, "", null, title, null, body, "", null) { Language = language };
+            yield return new UploadRequest(UploadMode.Update, primary.WorkshopItemId, "", null, diff.SubmitTitle, null, diff.SubmitBody, "", null) { Language = language };
         }
     }
 
@@ -239,15 +204,7 @@ public partial class MainWindow
         }
     }
 
-    private static string LanguageName(string code) => code switch
-    {
-        "schinese" => "简体中文",
-        "tchinese" => "繁體中文",
-        "english" => "English",
-        "japanese" => "日本語",
-        "koreana" => "한국어",
-        _ => code
-    };
+    private static string LanguageName(string code) => WorkshopLanguages.DisplayName(code);
 
     private void PageOnly_Click(object sender, RoutedEventArgs e) => RefreshModeControls();
 }

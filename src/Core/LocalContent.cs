@@ -57,6 +57,37 @@ public static class TagParser
 
 public sealed class ModMetadataReader
 {
+    public static string? FindCoverImage(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+            return null;
+
+        string fullPath = Path.GetFullPath(folderPath);
+        string? modInfoPath = FindTopLevelFile(fullPath, "StageModInfo.xml");
+        if (modInfoPath is not null)
+        {
+            try
+            {
+                XDocument document = XDocument.Load(modInfoPath, LoadOptions.None);
+                XElement? workshop = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Workshop");
+                if (workshop is not null)
+                {
+                    string? declared = ResolvePreviewPath(fullPath, GetElementValue(workshop, "PreviewImage"));
+                    if (declared is not null)
+                        return declared;
+                }
+            }
+            catch
+            {
+                // Fall back to standard preview filenames when StageModInfo.xml cannot be parsed.
+            }
+        }
+
+        return FindTopLevelFile(fullPath, "preview.jpg")
+            ?? FindTopLevelFile(fullPath, "preview.png")
+            ?? FindTopLevelFile(fullPath, "preview.jpeg");
+    }
+
     public ModMetadata Read(string folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
